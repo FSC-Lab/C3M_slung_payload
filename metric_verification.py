@@ -39,6 +39,18 @@ B_func = system.B_func
 num_dim_x = system.num_dim_x
 num_dim_control = system.num_dim_control
 
+# Bbot function
+if hasattr(system, 'Bbot_func'):
+    Bbot_func = system.Bbot_func
+if 'Bbot_func' not in locals():
+    def Bbot_func(x): # columns of Bbot forms a basis of the null space of B^T
+        bs = x.shape[0]
+        Bbot = torch.cat((torch.eye(num_dim_x-num_dim_control, num_dim_x-num_dim_control),
+            torch.zeros(num_dim_control, num_dim_x-num_dim_control)), dim=0)
+        # if args.use_cuda:
+        #     Bbot = Bbot.cuda()
+        Bbot.unsqueeze(0)
+        return Bbot.repeat(bs, 1, 1)  
 
 model = importlib.import_module('model_'+args.task)
 get_model = model.get_model
@@ -65,20 +77,7 @@ model_u_w2.load_state_dict(model_u_w2_state)
 # Load the controller
 controller_path = args.pretrained + '/controller_best.pth.tar'
 _controller = torch.load(controller_path, map_location=torch.device('cpu'))
-_controller.cpu()
-
-# Bbot function
-if hasattr(system, 'Bbot_func'):
-    Bbot_func = system.Bbot_func
-if 'Bbot_func' not in locals():
-    def Bbot_func(x): # columns of Bbot forms a basis of the null space of B^T
-        bs = x.shape[0]
-        Bbot = torch.cat((torch.eye(num_dim_x-num_dim_control, num_dim_x-num_dim_control),
-            torch.zeros(num_dim_control, num_dim_x-num_dim_control)), dim=0)
-        # if args.use_cuda:
-        #     Bbot = Bbot.cuda()
-        Bbot.unsqueeze(0)
-        return Bbot.repeat(bs, 1, 1)    
+_controller.cpu()  
 
 
 def Jacobian_Matrix(M, x):
@@ -122,6 +121,45 @@ def weighted_gradients(W, v, x, detach=False):
     else:
         return (Jacobian_Matrix(W, x) * v.view(bs, 1, 1, -1)).sum(dim=3)
     
+def forward(x, xref, uref, _lambda=args._lambda, verbose=False, acc=False, detach=False):
+    # x: bs x n x 1
+    bs = x.shape[0]
+    W = W_func(x)
+    M = torch.inverse(W)
+    f = f_func(x)
+    B = B_func(x)
+    DfDx = Jacobian(f, x)
+    DBDx = torch.zeros(bs, num_dim_x, num_dim_x, num_dim_control).type(x.type())
+    for i in range(num_dim_control):
+        DBDx[:,:,:,i] = Jacobian(B[:,:,i].unsqueeze(-1), x)
+
+    _Bbot = Bbot_func(B)  # Bbot: bs x n x (n-m)
+    # _Bbot = Bbot_func(x)  # Bbot: bs x n x (n-m)  # For usual training
+    u = u_func(x, x - xref, uref)  # u: bs x m x 1 # TODO: x - xref
+    K = Jacobian(u, x)
+
+    A = DfDx + sum([u[:, i, 0].unsqueeze(-1).unsqueeze(-1) * DBDx[:, :, :, i] for i in range(num_dim_control)])
+    dot_x = f + B.matmul(u)
+    dot_M = weighted_gradients(M, dot_x, x, detach=detach)  # DMDt
+    if detach:
+        Contraction = dot_M + (A + B.matmul(K)).transpose(1,2).matmul(M.detach()) + M.detach().matmul(A + B.matmul(K)) + 2 * _lambda * M.detach()
+    else:
+        Contraction = dot_M + (A + B.matmul(K)).transpose(1,2).matmul(M) + M.matmul(A + B.matmul(K)) + 2 * _lambda * M 
+
+    # C1
+    C1_inner = - weighted_gradients(W, f, x) + DfDx.matmul(W) + W.matmul(DfDx.transpose(1,2)) + 2 * _lambda * W
+    C1_LHS_1 = _Bbot.transpose(1,2).matmul(C1_inner).matmul(_Bbot) # this has to be a negative definite matrix
+
+    # C2
+    C2_inners = []
+    C2s = []
+    for j in range(num_dim_control):
+        C2_inner = weighted_gradients(W, B[:,:,j].unsqueeze(-1), x) - (DBDx[:,:,:,j].matmul(W) + W.matmul(DBDx[:,:,:,j].transpose(1,2)))
+        C2 = _Bbot.transpose(1,2).matmul(C2_inner).matmul(_Bbot)
+        C2_inners.append(C2_inner)
+        C2s.append(C2)
+        
+    return Contraction, C1_LHS_1, C2s
 
 # Load the best path in numpy arrays
 data = np.load(args.pretrained + '/best_path.npz')
@@ -137,46 +175,6 @@ for testing_traj in range(n_traj):
     xref = torch.tensor(xstar[1:, :, :], dtype=torch.float32)  # xref: bs x n x 1
     uref = torch.tensor(ustar, dtype=torch.float32)  # uref: bs x m x 1
     bs = x.shape[0]
-
-    def forward(x, xref, uref, _lambda=args._lambda, verbose=False, acc=False, detach=False):
-        # x: bs x n x 1
-        bs = x.shape[0]
-        W = W_func(x)
-        M = torch.inverse(W)
-        f = f_func(x)
-        B = B_func(x)
-        DfDx = Jacobian(f, x)
-        DBDx = torch.zeros(bs, num_dim_x, num_dim_x, num_dim_control).type(x.type())
-        for i in range(num_dim_control):
-            DBDx[:,:,:,i] = Jacobian(B[:,:,i].unsqueeze(-1), x)
-
-        _Bbot = Bbot_func(B)  # Bbot: bs x n x (n-m)
-        # _Bbot = Bbot_func(x)  # Bbot: bs x n x (n-m)  # For usual training
-        u = u_func(x, x - xref, uref)  # u: bs x m x 1 # TODO: x - xref
-        K = Jacobian(u, x)
-
-        A = DfDx + sum([u[:, i, 0].unsqueeze(-1).unsqueeze(-1) * DBDx[:, :, :, i] for i in range(num_dim_control)])
-        dot_x = f + B.matmul(u)
-        dot_M = weighted_gradients(M, dot_x, x, detach=detach)  # DMDt
-        if detach:
-            Contraction = dot_M + (A + B.matmul(K)).transpose(1,2).matmul(M.detach()) + M.detach().matmul(A + B.matmul(K)) + 2 * _lambda * M.detach()
-        else:
-            Contraction = dot_M + (A + B.matmul(K)).transpose(1,2).matmul(M) + M.matmul(A + B.matmul(K)) + 2 * _lambda * M 
-
-        # C1
-        C1_inner = - weighted_gradients(W, f, x) + DfDx.matmul(W) + W.matmul(DfDx.transpose(1,2)) + 2 * _lambda * W
-        C1_LHS_1 = _Bbot.transpose(1,2).matmul(C1_inner).matmul(_Bbot) # this has to be a negative definite matrix
-
-        # C2
-        C2_inners = []
-        C2s = []
-        for j in range(num_dim_control):
-            C2_inner = weighted_gradients(W, B[:,:,j].unsqueeze(-1), x) - (DBDx[:,:,:,j].matmul(W) + W.matmul(DBDx[:,:,:,j].transpose(1,2)))
-            C2 = _Bbot.transpose(1,2).matmul(C2_inner).matmul(_Bbot)
-            C2_inners.append(C2_inner)
-            C2s.append(C2)
-        
-        return Contraction, C1_LHS_1, C2s
 
     Contraction, C1_LHS_1, C2s = forward(x, xref, uref, _lambda=args._lambda, verbose=False, acc=False, detach=False)
     

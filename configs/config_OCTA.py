@@ -1,11 +1,13 @@
 import numpy as np
 from utils import temp_seed
 
+X_REF = np.array([0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0.]).reshape(-1,1)
+
 # for training
-X_MIN = np.array([-30., -30., -30., -np.pi/3, -np.pi/3, -np.pi/3, -2.5, -2.5, -2.5, -np.pi/3, -np.pi/3, -np.pi/3]).reshape(-1,1)
-X_MAX = np.array([30.,  30.,  30.,  np.pi/3, np.pi/3, np.pi/3, 2.5, 2.5, 2.5, np.pi/3, np.pi/3,  np.pi/3]).reshape(-1,1)
-# X_MIN = np.array([-30., -30., -30., -2, -2, -2, -np.pi/3, -np.pi/3, -np.pi/3, -np.pi/3, -np.pi/3, -np.pi/3]).reshape(-1,1)
-# X_MAX = np.array([30., 30., 30., 2, 2, 2, np.pi/3, np.pi/3, np.pi/3, np.pi/3, np.pi/3,  np.pi/3]).reshape(-1,1)
+# X_MIN = np.array([-10., -10., -10., -np.pi/6, -np.pi/6, -np.pi/6, -2.5, -2.5, -2.5, -0.5, -0.5, -0.5]).reshape(-1,1)
+# X_MAX = np.array([10.,  10.,  10.,  np.pi/6, np.pi/6, np.pi/6, 2.5, 2.5, 2.5, 0.5, 0.5, 0.5]).reshape(-1,1)
+X_MIN = np.array([-10., -10., -10., -2.5, -2.5, -2.5, -np.pi/6, -np.pi/6, -np.pi/6, -0.5, -0.5, -0.5]).reshape(-1,1)
+X_MAX = np.array([10., 10., 10., 2.5, 2.5, 2.5, np.pi/6, np.pi/6, np.pi/6, 0.5, 0.5, 0.5]).reshape(-1,1)
 
 
 m = 1
@@ -20,22 +22,25 @@ UREF_MIN = np.array([-f_bound + m*g, -tau_x_bound, -tau_y_bound, -tau_z_bound]).
 UREF_MAX = np.array([f_bound + m*g,  tau_x_bound, tau_y_bound, tau_z_bound]).reshape(-1,1)
 
 lim = 1
-XE_MIN = np.array([-lim, -lim, -lim, -lim, -lim, -lim, -lim, -lim, -lim, -lim, -lim, -lim]).reshape(-1,1)
-XE_MAX = np.array([lim, lim, lim, lim, lim, lim, lim, lim, lim, lim, lim, lim]).reshape(-1,1)
+# XE_MIN = np.array([-lim, -lim, -lim, -lim/10, -lim/10, -lim/10, -lim/2, -lim/2, -lim/2, -lim/10, -lim/10, -lim/10]).reshape(-1,1)
+# XE_MAX = np.array([lim, lim, lim, lim/10, lim/10, lim/10, lim/2, lim/2, lim/2, lim/10, lim/10, lim/10]).reshape(-1,1)
+
+XE_MIN = np.array([-lim, -lim, -lim, -lim/2, -lim/2, -lim/2, -lim/10, -lim/10, -lim/10, -lim/10, -lim/10, -lim/10]).reshape(-1,1)
+XE_MAX = np.array([lim, lim, lim, lim/2, lim/2, lim/2, lim/10, lim/10, lim/10,  lim/10, lim/10, lim/10]).reshape(-1,1)
 
 # for sampling ref
-X_INIT_MIN = np.array([-0.5, -0.5, -0.5, 0, 0, 0, 1, 0, 0, 0, 0, 0])
-X_INIT_MAX = np.array([0.5, 0.5, 0.5, 0, 0, 0, 1, 0, 0, 0, 0, 0])
-# X_INIT_MIN = np.array([-0.5, -0.5, -0.5, 1, 0, 0, 0, 0, 0, 0, 0, 0])
-# X_INIT_MAX = np.array([0.5, 0.5, 0.5, 1, 0, 0, 0, 0, 0, 0, 0, 0])
+# X_INIT_MIN = np.array([0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0])
+# X_INIT_MAX = np.array([0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0])
+X_INIT_MIN = np.array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+X_INIT_MAX = np.array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
 
 # for sampling ref
-XE_INIT_MIN = np.array([-0.2, -0.2, -0.2, -0.05, -0.05, -0.05, -0.2, -0.2, -0.2, -0.05, -0.05, -0.05])
-XE_INIT_MAX = np.array([0.2, 0.2, 0.2, 0.05, 0.05, 0.05, 0.2, 0.2, 0.2, 0.05, 0.05, 0.05])
-# XE_INIT_MIN = np.array([-0.2, -0.2, -0.2, -0.2, -0.2, -0.2, -0.05, -0.05, -0.05, -0.05, -0.05, -0.05])
-# XE_INIT_MAX = np.array([0.2, 0.2, 0.2, 0.2, 0.2, 0.2, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05])
+# XE_INIT_MIN = np.array([-0.2, -0.2, -0.2, -0.05, -0.05, -0.05, -0.2, -0.2, -0.2, -0.05, -0.05, -0.05])
+# XE_INIT_MAX = np.array([0.2, 0.2, 0.2, 0.05, 0.05, 0.05, 0.2, 0.2, 0.2, 0.05, 0.05, 0.05])
+XE_INIT_MIN = np.array([-0.2, -0.2, -0.2, -0.2, -0.2, -0.2, -0.05, -0.05, -0.05, -0.05, -0.05, -0.05])
+XE_INIT_MAX = np.array([0.2, 0.2, 0.2, 0.2, 0.2, 0.2, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05])
 
-time_bound = 6.
+time_bound = 2.
 time_step = 0.03
 t = np.arange(0, time_bound, time_step)
 

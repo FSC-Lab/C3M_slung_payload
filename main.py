@@ -21,9 +21,9 @@ parser.add_argument('--task', type=str,
                         default='CAR', help='Name of the model.')
 parser.add_argument('--no_cuda', dest='use_cuda', action='store_false', help='Disable cuda.')
 parser.set_defaults(use_cuda=True)
-parser.add_argument('--bs', type=int, default=1024, help='Batch size.')
-parser.add_argument('--num_train', type=int, default=131072, help='Number of samples for training.') # 4096 * 32
-parser.add_argument('--num_test', type=int, default=32768, help='Number of samples for testing.') # 1024 * 32
+parser.add_argument('--bs', type=int, default=128, help='Batch size.')
+parser.add_argument('--num_train', type=int, default=128*32, help='Number of samples for training.') # 1024 * 128
+parser.add_argument('--num_test', type=int, default=128*8, help='Number of samples for testing.') # 1024 * 32
 parser.add_argument('--lr', dest='learning_rate', type=float, default=0.001, help='Base learning rate.')
 parser.add_argument('--epochs', type=int, default=15, help='Number of training epochs.')
 parser.add_argument('--lr_step', type=int, default=5, help='')
@@ -89,8 +89,8 @@ X_tr = [sample_full() for _ in range(args.num_train)]
 X_te = [sample_full() for _ in range(args.num_test)]
 
 if 'Bbot_func' not in locals():
-    def Bbot_func(x): # columns of Bbot forms a basis of the null space of B^T
-        bs = x.shape[0]
+    def Bbot_func(B):  # columns of Bbot forms a basis of the null space of B^T
+        bs = B.shape[0]
         Bbot = torch.cat((torch.eye(num_dim_x-num_dim_control, num_dim_x-num_dim_control),
             torch.zeros(num_dim_control, num_dim_x-num_dim_control)), dim=0)
         if args.use_cuda:

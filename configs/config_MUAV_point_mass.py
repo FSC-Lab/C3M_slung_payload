@@ -1,0 +1,123 @@
+import numpy as np
+import math
+from utils import temp_seed
+
+# Control bounds (force limits for each quadrotor) - increased for better control authority
+f_bound = 3.0
+
+# Cable projection constraint - sqrt(r_j_proj^2 + r_j_proj^2) must be less than 0.83
+r_j_proj_x = 0.5
+r_j_proj_y = 0.5
+
+# Angles for gravity compensation
+theta_z = math.radians(15)
+theta_xy = math.radians(30)
+
+# Mass of the payload
+m_p = 1.3
+
+# Reference state (hovering configuration)
+X_REF = np.array([
+    0., 0., 0.,  # payload position
+    0.98 * math.sin(theta_z), 0., # Drone 1 cable position (r_1_x, r_1_y)
+    -0.98 * math.sin(theta_xy) * math.sin(theta_z), 0.98 * math.sin(theta_z) * math.cos(theta_xy),  # Drone 2 cable position (r_2_x, r_2_y)
+    -0.98 * math.sin(theta_xy) * math.sin(theta_z), -0.98 * math.sin(theta_z) * math.cos(theta_xy),  # Drone 3 cable position (r_3_x, r_3_y)
+    1., 0., 0.,  # payload velocity
+    0., 0., 0., 0., 0., 0.   # cable velocities
+]).reshape(-1,1)
+
+X_MIN = np.array([
+    -10., -10., -10.,  # payload position bounds
+    -r_j_proj_x, -r_j_proj_y, 
+    -r_j_proj_x, -r_j_proj_y,
+    -r_j_proj_x, -r_j_proj_y,  # cable projection bounds
+    -1.5, -2.5, -2.5,  # payload velocity bounds
+    -0.5, -0.5, -0.5, -0.5, -0.5, -0.5   # cable velocity bounds
+]).reshape(-1,1)
+
+X_MAX = np.array([
+    10., 10., 10.,   # payload position bounds
+    r_j_proj_x, r_j_proj_y, 
+    r_j_proj_x, r_j_proj_y,
+    r_j_proj_x, r_j_proj_y,   # cable projection bounds
+    3.5, 2.5, 2.5,   # payload velocity bounds
+    0.5, 0.5, 0.5, 0.5, 0.5, 0.5   # cable velocity bounds
+]).reshape(-1,1)
+
+
+UREF = 1 / 3 * m_p * 9.81 * np.array([
+                math.tan(theta_z), 0., 1.,  # Quadrotor 1: [delta_fx, delta_fy, delta_fz]
+                - math.sin(theta_xy) * math.tan(theta_z), math.tan(theta_z) * math.cos(theta_xy), 1.,  # Quadrotor 2: [delta_fx, delta_fy, delta_fz]
+                - math.sin(theta_xy) * math.tan(theta_z), -math.tan(theta_z) * math.cos(theta_xy), 1.   # Quadrotor 3: [delta_fx, delta_fy, delta_fz]
+            ]).reshape(-1,1)
+UREF_MIN = np.array([
+    -f_bound, -f_bound, -f_bound,
+    -f_bound, -f_bound, -f_bound,
+    -f_bound, -f_bound, -f_bound
+]).reshape(-1,1) + UREF
+
+UREF_MAX = np.array([
+    f_bound, f_bound, f_bound,
+    f_bound, f_bound, f_bound,
+    f_bound, f_bound, f_bound
+]).reshape(-1,1) + UREF
+
+# Error bounds for training
+lim = 1.0
+
+XE_MIN = np.array([
+    -lim, -lim, -lim,
+    -lim/3, -lim/3, -lim/3, -lim/3, -lim/3, -lim/3,
+    -lim, -lim, -lim,
+    -lim/6, -lim/6, -lim/6, -lim/6, -lim/6, -lim/6
+]).reshape(-1,1)
+
+XE_MAX = np.array([
+    lim, lim, lim,
+    lim/3, lim/3, lim/3, lim/3, lim/3, lim/3,
+    lim, lim, lim,
+    lim/6, lim/6, lim/6, lim/6, lim/6, lim/6
+]).reshape(-1,1)
+
+X_INIT_MIN = X_REF.flatten()
+
+X_INIT_MAX = X_REF.flatten()
+
+XE_INIT_MIN = 0.5*XE_MIN.flatten()
+
+XE_INIT_MAX = 0.5*XE_MAX.flatten()
+
+# Simulation parameters
+time_bound = 36
+time_step = 0.03
+t = np.arange(0, time_bound, time_step)
+
+
+def system_reset(seed):
+    SEED_MAX = 10000000
+    with temp_seed(int(seed * SEED_MAX)):
+        xref_0 = X_INIT_MIN + np.random.rand(len(X_INIT_MIN)) * (X_INIT_MAX - X_INIT_MIN)
+        xe_0 = XE_INIT_MIN + np.random.rand(len(XE_INIT_MIN)) * (XE_INIT_MAX - XE_INIT_MIN)
+        x_0 = xref_0 + xe_0
+
+        freqs = list(range(1, 11))
+        # freqs = []
+        weights = np.random.randn(len(freqs), len(UREF_MIN))
+        weights = (2. * weights / np.sqrt((weights**2).sum(axis=0, keepdims=True))).tolist()
+        uref = []
+        for _t in t:
+            # Control inputs are delta forces (deviations from hover)
+            # Baseline gravity compensation is already handled in system dynamics F_g term
+            u = 1 / 3 * m_p * 9.81 * np.array([
+                math.tan(theta_z), 0., 1.,  # Quadrotor 1: [delta_fx, delta_fy, delta_fz]
+                - math.sin(theta_xy) * math.tan(theta_z), math.tan(theta_z) * math.cos(theta_xy), 1.,  # Quadrotor 2: [delta_fx, delta_fy, delta_fz]
+                - math.sin(theta_xy) * math.tan(theta_z), -math.tan(theta_z) * math.cos(theta_xy), 1.   # Quadrotor 3: [delta_fx, delta_fy, delta_fz]
+            ])
+            
+            # Add small disturbances for training robustness
+            #for freq, weight in zip(freqs, weights):
+            #    u += np.array([weight[i] * 0.1 * np.sin(freq * _t/time_bound * 2*np.pi) for i in range(9)])
+            #u += 0.01*np.random.randn(9)  # Small random disturbances
+            uref.append(u)
+
+    return x_0, xref_0, uref

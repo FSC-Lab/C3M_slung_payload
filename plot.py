@@ -4,7 +4,7 @@ import numpy as np
 from np2pth import get_system_wrapper, get_controller_wrapper
 
 import importlib
-from utils import EulerIntegrate
+from utils import EulerIntegrate, RK4
 import time
 
 import os
@@ -62,6 +62,7 @@ if __name__ == '__main__':
     x_0, xstar_0, ustar = config.system_reset(np.random.rand())
     ustar = [u.reshape(-1,1) for u in ustar]
     xstar_0 = xstar_0.reshape(-1,1)
+    # xstar, _ = RK4(None, f, B, None, ustar, xstar_0, time_bound, time_step, with_tracking=False)
     xstar, _ = EulerIntegrate(None, f, B, None, ustar, xstar_0, time_bound, time_step, with_tracking=False)
 
 
@@ -85,6 +86,7 @@ if __name__ == '__main__':
         # xe_0 = XE_INIT_MIN + np.round(np.random.rand(len(XE_INIT_MIN))) * (XE_INIT_MAX) * 2 # Only plot XE_init_min and XE_init_max
         xinit = xstar_0 + xe_0.reshape(-1,1)
         xinits.append(xinit)
+        # x, u = RK4(controller, f, B, xstar,ustar,xinit,time_bound,time_step,with_tracking=True,sigma=args.sigma)
         x, u = EulerIntegrate(controller, f, B, xstar,ustar,xinit,time_bound,time_step,with_tracking=True,sigma=args.sigma)
         x_closed.append(x)
         controls.append(u)
@@ -100,11 +102,14 @@ if __name__ == '__main__':
         elif args.plot_type=='time':
             for i, plot_dim in enumerate(args.plot_dims):
                 plt.plot(t, [x[plot_dim,0] for x in x_closed[n_traj]][:-1], color=colors[i])
+                # plt.plot(t, [x[plot_dim,0] for x in x_closed[n_traj]][:-1], color=colors[i], label=[r"$v_x$", r"$v_y$", r"$v_z$"][i] if n_traj==0 else None)
         elif args.plot_type=='error':
             plt.plot(t, [np.sqrt(((x-xs)**2).sum()) for x, xs in zip(x_closed[n_traj][:-1], xstar)], 'g')
         elif args.plot_type=='control':
             for i in range(len(controls[n_traj][0])):  # for each control dimension
                 plt.plot(t, [u[i,0] for u in controls[n_traj]], label=f'u[{i}]' if n_traj==0 else None)
+                # plt.plot(t, [u[i,0] for u in controls[n_traj]], label=[r"$T$", r"$\omega_x$", r"$\omega_y$", r"$\omega_z$"][i] if n_traj==0 else None)
+                
 
     if args.plot_type=='2D':
         plt.plot([x[args.plot_dims[0],0] for x in xstar], [x[args.plot_dims[1],0] for x in xstar], 'k', label='Reference')
@@ -134,7 +139,7 @@ if __name__ == '__main__':
     plt.subplots_adjust(left=left, bottom=bottom, right=right, top=top)
     handles, labels = plt.gca().get_legend_handles_labels()
     if any(labels):
-        plt.legend(frameon=True)
+        plt.legend(frameon=True)  # Set legend position here
     if args.save_path is not None:
         plt.savefig(args.save_path, dpi=300, bbox_inches='tight')
     else:
