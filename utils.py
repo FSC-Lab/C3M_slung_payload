@@ -106,6 +106,10 @@ def RK4_UDE(controller, f, B, B_w, num_dim_noise, xstar, ustar, xinit, t_max = 1
             noise_bound = 3 * sigma
         # noise = np.random.randn(num_dim_noise) * sigma
         noise = np.ones(num_dim_noise) * sigma
+        # noise = np.zeros(num_dim_noise)
+        # noise[0] = 0.1
+        # noise[1] = -0.5
+        # noise[2:11] = 0.3
         noise = noise.reshape(-1, 1)
         # noise[noise>noise_bound] = noise_bound
         # noise[noise<-noise_bound] = -noise_bound
@@ -127,3 +131,80 @@ def RK4_UDE(controller, f, B, B_w, num_dim_noise, xstar, ustar, xinit, t_max = 1
         u.append(ui)
         xcurr = xnext
     return trace, u
+
+
+def attitude_thrust_extraction(f_d_p2, f_d_p1, f_d, dt):
+    # f_d = desired force vector at timestep k = T_d * n_d 
+    # f_d_p1 = desired force vector at timestep k-1
+    # f_d_p2 = desired force vector at timestep k-2
+    T_d = np.linalg.norm(f_d)
+    n_d = f_d / T_d
+    n_d_p1 = f_d_p1/np.linalg.norm(f_d_p1)
+    n_d_p2 = f_d_p2/np.linalg.norm(f_d_p2)
+    psi = 0
+    R_IB_d = rotation_matrix_extraction(n_d,psi)
+    R_IB_d_p1 = rotation_matrix_extraction(n_d_p1,psi)
+    R_IB_d_p2 = rotation_matrix_extraction(n_d_p2,psi)
+    omega_d = get_omega(R_IB_d, R_IB_d_p1, dt)
+    omega_d_p1 = get_omega(R_IB_d_p1, R_IB_d_p2, dt)
+    omega_dot_d = get_omega_dot(omega_d, omega_d_p1, dt)
+    return T_d, R_IB_d, omega_d, omega_dot_d
+
+def get_omega(R_IB, R_IB_prev, dt):
+    # Get omega from numerical integration of rotation matrices
+    R_dot = (R_IB - R_IB_prev)/dt
+    omega_cross = np.matmul(np.transpose(R_IB), R_dot)
+    omega_cross = (omega_cross - np.transpose(omega_cross))/2
+    return vee_map(omega_cross)
+
+def get_omega_dot(omega, omega_prev, dt):
+    omega_dot = (omega - omega_prev)/dt
+    return omega_dot
+
+def rotation_matrix_extraction(n_d, psi):
+    # R_IB = [n_x, n_y, n_z]
+    n_z = n_d
+    x_c = np.array([np.cos(psi), np.sin(psi), 0])
+    n_y = np.cross(n_z, x_c)
+    n_y = n_y/np.linalg.norm(n_y)
+    n_x = np.cross(n_y, n_z)
+    R_IB = np.transpose(np.array([n_x, n_y, n_z]))
+    return R_IB
+
+def vee_map(matrix):
+    # Extracts the vector from a 3x3 skew-symmetric matrix.
+    if matrix.shape != (3, 3):
+        raise ValueError("Input must be a 3x3 matrix.")
+    if not np.allclose(matrix, -matrix.T):
+        raise ValueError("Input must be a skew-symmetric matrix.")
+    
+    # Extract the vector components
+    a = matrix[2, 1]
+    b = matrix[0, 2]
+    c = matrix[1, 0]
+    
+    return np.array([a, b, c])
+
+print(attitude_thrust_extraction(np.array([0,0,0.8]), np.array([0.1,0,0.9]), np.array([0.2,0,1]), 0.03))
+
+def attitude_tracker(R_IB_d, omega_d, omega_dot_d, R_IB, omega):
+    # R_IB_d = desired rotation matrix
+    # omega_d = desired angular velocity
+    # omega_dot_d = desired angular acceleration
+    # R_IB = current rotation matrix
+    # omega = current angular velocity
+    # J = inertia matrix of the quadrotor
+    # k_R, k_omega = attitude and angular velocity gains
+
+    # e_R_matrix = 0.5 * (np.matmul(np.transpose(R_IB_d), R_IB) - np.matmul(np.transpose(R_IB), R_IB_d))
+    # e_R = vee_map(e_R_matrix)
+    # e_omega = omega - np.matmul(np.matmul(np.transpose(R_IB), R_IB_d), omega_d)
+
+    # tau_d = -k_R * e_R - k_omega * e_omega 
+    # tau_1 = np.cross(omega, np.matmul(J, omega))
+    # tau_2 = - np.matmul(J, (np.matmul(np.matmul(np.transpose(R_IB), R_IB_d), omega_dot_d))
+    # tau_3 = - np.cross(omega, np.matmul(np.matmul(np.transpose(R_IB), R_IB_d), omega_d)))
+    
+
+    # M = 
+    return T, M, e_R, e_omega
