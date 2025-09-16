@@ -4,7 +4,7 @@ import numpy as np
 
 num_dim_x = 18
 num_dim_control = 9
-
+num_dim_noise = 12
 
 # Physical parameters
 g = 9.81
@@ -236,3 +236,60 @@ def Bbot_func(B):
     # Stack to shape bs x n x (n-m)
     Bbot = torch.stack(Bbot, dim=0).type(B.type())
     return Bbot
+
+
+def B_w_func(x):
+    """noise input to state"""
+    bs = x.shape[0]
+    # Extract states
+    x_p_x, x_p_y, x_p_z, r_1_x, r_1_y, r_2_x, r_2_y, r_3_x, r_3_y = [x[:, i, 0] for i in range(9)]         # Payload position and cable projections
+    v_p_x, v_p_y, v_p_z, v_q1_x, v_q1_y, v_q2_x, v_q2_y, v_q3_x, v_q3_y = [x[:, i, 0] for i in range(9, 18)]  # Payload and cable velocities
+    
+    # Cable vectors
+    r_1 = torch.stack([r_1_x, r_1_y], dim=1).unsqueeze(-1)  # (bs, 2, 1)
+    r_2 = torch.stack([r_2_x, r_2_y], dim=1).unsqueeze(-1)  # (bs, 2, 1)
+    r_3 = torch.stack([r_3_x, r_3_y], dim=1).unsqueeze(-1)  # (bs, 2, 1)
+
+    # Cable matrices
+    B_1 = get_B(r_1, l[0])  # (bs, 3, 2)
+    B_2 = get_B(r_2, l[1])  # (bs, 3, 2)
+    B_3 = get_B(r_3, l[2])  # (bs, 3, 2)
+
+    B_1_T = B_1.transpose(1, 2)  # (bs, 2, 3)
+    B_2_T = B_2.transpose(1, 2)  # (bs, 2, 3)
+    B_3_T = B_3.transpose(1, 2)  # (bs, 2, 3)
+
+    # Mass matrix M (9x9)
+    M11 = (m_p + sum(m_q)) * torch.eye(3).repeat(bs, 1, 1).type(x.type())
+    M12 = m_q[0] * B_1
+    M13 = m_q[1] * B_2
+    M14 = m_q[2] * B_3
+    M22 = m_q[0] * torch.bmm(B_1_T, B_1)
+    M33 = m_q[1] * torch.bmm(B_2_T, B_2)
+    M44 = m_q[2] * torch.bmm(B_3_T, B_3)
+
+    zeros_22 = torch.zeros(bs, 2, 2).type(x.type())
+    
+    M = torch.cat([
+        torch.cat([M11, M12, M13, M14], dim=2),
+        torch.cat([M12.transpose(1, 2), M22, zeros_22, zeros_22], dim=2),
+        torch.cat([M13.transpose(1, 2), zeros_22, M33, zeros_22], dim=2),
+        torch.cat([M14.transpose(1, 2), zeros_22, zeros_22, M44], dim=2)
+    ], dim=1)
+    
+    B_w = torch.zeros(bs, num_dim_x, num_dim_noise).type(x.type())
+    
+    I3 = torch.eye(3).unsqueeze(0).expand(bs, -1, -1).type(x.type())
+    O23 = torch.zeros(bs, 2, 3).type(x.type())
+
+    H_w = torch.cat([
+        torch.cat([I3, I3, I3, I3], dim=2),
+        torch.cat([O23, B_1_T, O23, O23], dim=2),
+        torch.cat([O23, O23, B_2_T, O23], dim=2),
+        torch.cat([O23, O23, O23, B_3_T], dim=2)
+    ], dim=1)
+
+    noise_effect = torch.linalg.solve(M, H_w)
+    B_w = torch.cat([torch.zeros(bs, 9, num_dim_noise).type(x.type()), noise_effect], dim=1)
+
+    return B_w

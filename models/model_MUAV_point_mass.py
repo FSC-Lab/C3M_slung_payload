@@ -4,14 +4,14 @@ from torch.autograd import grad
 import numpy as np
 
 # States that are used in the model
-effective_dim_start = 0
+effective_dim_start = 3
 effective_dim_end = 18
 
 # Control constraints (should match config_MUAV.py)
-f_bound = 3.0  # Force bound per quadrotor axis
+f_bound = 5.0
 
 # Control saturation factor - increased to avoid premature saturation
-saturation_factor = 0.01
+saturation_factor = 0.3  # Changed from 0.01 to 0.1, further changed to 0.3
 
 class U_FUNC(nn.Module):
     """docstring for U_FUNC."""
@@ -32,14 +32,14 @@ class U_FUNC(nn.Module):
         w2 = self.model_u_w2(torch.cat([x[:,effective_dim_start:effective_dim_end,:],(x-xe)[:,effective_dim_start:effective_dim_end,:]],dim=1).squeeze(-1)).reshape(bs, self.num_dim_control, -1)
         
         # Compute control action with proper scaling
-        u_raw = w2.matmul(torch.tanh(w1.matmul(xe))) + uref
+        u_raw = w2.matmul(torch.tanh(w1.matmul(xe)))
         
         # Apply control bounds with smoother saturation
         bounds = torch.tensor([f_bound] * self.num_dim_control, dtype=x.dtype, device=x.device).view(1, -1, 1).expand(bs, -1, -1)
         
         # Use softer saturation to avoid sudden control cutoffs
-        #u = torch.tanh(u_raw * saturation_factor) * bounds
-        u = u_raw
+        u = torch.tanh(u_raw * saturation_factor) * bounds + uref
+        # u = u_raw + uref
         
         return u
 

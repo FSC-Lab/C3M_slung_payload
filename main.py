@@ -21,14 +21,14 @@ parser.add_argument('--task', type=str,
                         default='CAR', help='Name of the model.')
 parser.add_argument('--no_cuda', dest='use_cuda', action='store_false', help='Disable cuda.')
 parser.set_defaults(use_cuda=True)
-parser.add_argument('--bs', type=int, default=128, help='Batch size.')
-parser.add_argument('--num_train', type=int, default=128*32, help='Number of samples for training.') # 1024 * 128
-parser.add_argument('--num_test', type=int, default=128*8, help='Number of samples for testing.') # 1024 * 32
+parser.add_argument('--bs', type=int, default=256, help='Batch size.')
+parser.add_argument('--num_train', type=int, default=256*64, help='Number of samples for training.') # 1024 * 128
+parser.add_argument('--num_test', type=int, default=256*16, help='Number of samples for testing.') # 1024 * 32
 parser.add_argument('--lr', dest='learning_rate', type=float, default=0.001, help='Base learning rate.')
 parser.add_argument('--epochs', type=int, default=15, help='Number of training epochs.')
 parser.add_argument('--lr_step', type=int, default=5, help='')
 parser.add_argument('--lambda', type=float, dest='_lambda', default=0.5, help='Convergence rate: lambda')
-parser.add_argument('--w_ub', type=float, default=10, help='Upper bound of the eigenvalue of the dual metric.')
+parser.add_argument('--w_ub', type=float, default=10, help='Upper bound of the eigenvalue of the dual metric.') # Chaged from 30 to 20
 parser.add_argument('--w_lb', type=float, default=0.1, help='Lower bound of the eigenvalue of the dual metric.')
 parser.add_argument('--log', type=str, help='Path to a directory for storing the log.')
 parser.add_argument('--resume', type=str, default=None, help='Path to checkpoint to resume from.')
@@ -67,7 +67,6 @@ model_W, model_Wbot, model_u_w1, model_u_w2, W_func, u_func = get_model(num_dim_
 # constructing datasets
 def sample_xef():
     return (X_MAX-X_MIN) * np.random.rand(num_dim_x, 1) + X_MIN
-    # return X_REF
 
 def sample_x(xref):
     xe = (XE_MAX-XE_MIN) * np.random.rand(num_dim_x, 1) + XE_MIN

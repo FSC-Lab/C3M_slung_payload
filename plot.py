@@ -4,7 +4,7 @@ import numpy as np
 from np2pth import get_system_wrapper, get_controller_wrapper
 
 import importlib
-from utils import EulerIntegrate, RK4
+from utils import EulerIntegrate, RK4, RK4_UDE
 import time
 
 import os
@@ -48,7 +48,7 @@ args = parser.parse_args()
 np.random.seed(args.seed)
 
 system = importlib.import_module('system_'+args.task)
-f, B, _, num_dim_x, num_dim_control = get_system_wrapper(system)
+f, B, B_w, _, num_dim_x, num_dim_control, num_dim_noise = get_system_wrapper(system)
 controller = get_controller_wrapper(args.pretrained + '/controller_best.pth.tar')
 
 if __name__ == '__main__':
@@ -62,9 +62,9 @@ if __name__ == '__main__':
     x_0, xstar_0, ustar = config.system_reset(np.random.rand())
     ustar = [u.reshape(-1,1) for u in ustar]
     xstar_0 = xstar_0.reshape(-1,1)
+    xstar, _ = RK4_UDE(None, f, B, B_w, num_dim_noise, None, ustar, xstar_0, time_bound, time_step, with_tracking=False)
+    # xstar, _ = EulerIntegrate(None, f, B, None, ustar, xstar_0, time_bound, time_step, with_tracking=False)
     # xstar, _ = RK4(None, f, B, None, ustar, xstar_0, time_bound, time_step, with_tracking=False)
-    xstar, _ = EulerIntegrate(None, f, B, None, ustar, xstar_0, time_bound, time_step, with_tracking=False)
-
 
     fig = plt.figure(figsize=(8.0, 5.0))
     if args.plot_type=='3D':
@@ -86,8 +86,9 @@ if __name__ == '__main__':
         # xe_0 = XE_INIT_MIN + np.round(np.random.rand(len(XE_INIT_MIN))) * (XE_INIT_MAX) * 2 # Only plot XE_init_min and XE_init_max
         xinit = xstar_0 + xe_0.reshape(-1,1)
         xinits.append(xinit)
+        x, u = RK4_UDE(controller, f, B, B_w, num_dim_noise, xstar,ustar,xinit,time_bound,time_step,with_tracking=True,sigma=args.sigma)
+        # x, u = EulerIntegrate(controller, f, B, xstar,ustar,xinit,time_bound,time_step,with_tracking=True,sigma=args.sigma)
         # x, u = RK4(controller, f, B, xstar,ustar,xinit,time_bound,time_step,with_tracking=True,sigma=args.sigma)
-        x, u = EulerIntegrate(controller, f, B, xstar,ustar,xinit,time_bound,time_step,with_tracking=True,sigma=args.sigma)
         x_closed.append(x)
         controls.append(u)
 
@@ -145,9 +146,19 @@ if __name__ == '__main__':
     else:
         plt.show()
 
-    #  Save the best path into log_OCTA
-    x_closed = np.array(x_closed)
-    xstar = np.array(xstar)
-    ustar = np.array(ustar)
-    filepath = args.pretrained + '/best_path.npz'
-    np.savez(filepath, x_closed=x_closed, xstar=xstar, ustar=ustar)
+    #  Save the simulation data into csv files
+    x_closed_arr = np.array(x_closed)[:, :-1]
+    controls_arr = np.array(controls)
+    xstar_arr = np.array(xstar)[:-1]
+    ustar_arr = np.array(ustar)
+    t_arr = np.expand_dims(t, axis=-1)
+
+    for i in range(args.nTraj):
+        x_traj_i = np.squeeze(x_closed_arr[i])
+        sim_i = np.concatenate((t_arr, x_traj_i, np.squeeze(controls_arr[i])), axis=1)
+        np.savetxt(args.pretrained + f'/sim_{i+1}.csv', sim_i, delimiter=',')
+        print(f"Saved {args.pretrained}/sim_{i+1}.csv")
+    
+    sim_star = np.concatenate((t_arr, np.squeeze(xstar_arr), np.squeeze(ustar_arr)), axis=1)
+    np.savetxt(args.pretrained + f'/sim_star.csv', sim_star, delimiter=',')
+    print(f"Saved {args.pretrained}/sim_star.csv")
