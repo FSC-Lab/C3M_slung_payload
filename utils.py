@@ -85,7 +85,7 @@ def RK4(controller, f, B, xstar, ustar, xinit, t_max = 10, dt = 0.05, with_track
         xcurr = xnext
     return trace, u
 
-def RK4_UDE(controller, f, B, B_w, num_dim_noise, xstar, ustar, xinit, t_max = 10, dt = 0.05, with_tracking = False, sigma = 0., noise_bound = None):
+def RK4_UDE(controller, f, B, B_w, num_dim_noise, xstar, ustar, xinit, t_max = 10, dt = 0.05, with_tracking = False, sigma = 0., disturbance_switch = False, noise_bound = None):
     t = np.arange(0, t_max, dt)
 
     trace = []
@@ -106,11 +106,15 @@ def RK4_UDE(controller, f, B, B_w, num_dim_noise, xstar, ustar, xinit, t_max = 1
             noise_bound = 3 * sigma
         # noise = np.random.randn(num_dim_noise) * sigma
         noise = np.ones(num_dim_noise) * sigma
-        # noise = np.zeros(num_dim_noise)
-        # noise[0] = 0.1
-        # noise[1] = -0.5
-        # noise[2:11] = 0.3
         noise = noise.reshape(-1, 1)
+
+        if disturbance_switch == True:
+            noise = np.zeros(num_dim_noise)
+            noise[0] = 0.1
+            noise[1] = -0.5
+            noise[2:11] = 0.3
+            noise = noise.reshape(-1, 1)
+
         # noise[noise>noise_bound] = noise_bound
         # noise[noise<-noise_bound] = -noise_bound
         

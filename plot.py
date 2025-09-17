@@ -86,7 +86,7 @@ if __name__ == '__main__':
         # xe_0 = XE_INIT_MIN + np.round(np.random.rand(len(XE_INIT_MIN))) * (XE_INIT_MAX) * 2 # Only plot XE_init_min and XE_init_max
         xinit = xstar_0 + xe_0.reshape(-1,1)
         xinits.append(xinit)
-        x, u = RK4_UDE(controller, f, B, B_w, num_dim_noise, xstar,ustar,xinit,time_bound,time_step,with_tracking=True,sigma=args.sigma)
+        x, u = RK4_UDE(controller, f, B, B_w, num_dim_noise, xstar,ustar,xinit,time_bound,time_step,with_tracking=True,disturbance_switch=True,sigma=args.sigma)
         # x, u = EulerIntegrate(controller, f, B, xstar,ustar,xinit,time_bound,time_step,with_tracking=True,sigma=args.sigma)
         # x, u = RK4(controller, f, B, xstar,ustar,xinit,time_bound,time_step,with_tracking=True,sigma=args.sigma)
         x_closed.append(x)

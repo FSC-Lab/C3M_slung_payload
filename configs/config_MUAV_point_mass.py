@@ -18,7 +18,7 @@ m_p = 1.3
 m_q = [1.5, 1.5, 1.5]  # mass of the quadrotors
 
 # Circular path parameters
-r_c = 3.0
+r_c = 2.0
 v_c = 0.5
 
 # Figure 8 path parameters
@@ -126,7 +126,7 @@ XE_INIT_MIN = 0.5*XE_MIN.flatten()
 XE_INIT_MAX = 0.5*XE_MAX.flatten()
 
 # Simulation parameters
-time_bound = 75
+time_bound = 66
 time_step = 0.03
 t = np.arange(0, time_bound, time_step)
 
