@@ -2,6 +2,7 @@ import torch
 
 num_dim_x = 2
 num_dim_control = 1
+num_dim_noise = 1
 
 def f_func(x):
     # x: bs x n x 1
@@ -26,3 +27,7 @@ def B_func(x):
 
 def DBDx_func(x):
     raise NotImplemented('NotImplemented')
+
+def B_w_func(x):
+    bs = x.shape[0]
+    B_w = torch.zeros(bs, num_dim_x, num_dim_noise).type(x.type())

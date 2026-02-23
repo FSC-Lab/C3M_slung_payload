@@ -7,6 +7,15 @@ import numpy as np
 effective_dim_start = 3
 effective_dim_end = 9
 
+# Control constraints
+T_bound = 3.0
+p_bound = 1.0
+q_bound = 1.0
+r_bound = 1.0
+
+# Control saturation factor - increased to avoid premature saturation
+saturation_factor = 0.3  # Changed from 0.01 to 0.1, further changed to 0.3
+
 
 class U_FUNC(nn.Module):
     """docstring for U_FUNC."""
@@ -17,15 +26,28 @@ class U_FUNC(nn.Module):
         self.model_u_w2 = model_u_w2
         self.num_dim_x = num_dim_x
         self.num_dim_control = num_dim_control
+        bounds = torch.tensor([T_bound, p_bound, q_bound, r_bound]).view(1, -1, 1)
+        self.register_buffer('bounds', bounds)
+        self.saturation_factor = saturation_factor
 
-    def forward(self, x, xe, uref):
+    def forward(self, x, xstar, uref):
         # x: B x n x 1
         # u: B x m x 1
         bs = x.shape[0]
 
-        w1 = self.model_u_w1(torch.cat([x[:,effective_dim_start:effective_dim_end,:],(x-xe)[:,effective_dim_start:effective_dim_end,:]],dim=1).squeeze(-1)).reshape(bs, -1, self.num_dim_x)
-        w2 = self.model_u_w2(torch.cat([x[:,effective_dim_start:effective_dim_end,:],(x-xe)[:,effective_dim_start:effective_dim_end,:]],dim=1).squeeze(-1)).reshape(bs, self.num_dim_control, -1)
-        u = w2.matmul(torch.tanh(w1.matmul(xe))) + uref
+        w1 = self.model_u_w1(torch.cat([x[:,effective_dim_start:effective_dim_end,:],(xstar)[:,effective_dim_start:effective_dim_end,:]],dim=1).squeeze(-1)).reshape(bs, -1, self.num_dim_x)
+        w2 = self.model_u_w2(torch.cat([x[:,effective_dim_start:effective_dim_end,:],(xstar)[:,effective_dim_start:effective_dim_end,:]],dim=1).squeeze(-1)).reshape(bs, self.num_dim_control, -1)
+
+        # Compute control action with proper scaling
+        xe = x - xstar
+        u_raw = w2.matmul(torch.tanh(w1.matmul(xe)))
+        
+        # Apply control bounds with smoother saturation
+        # bounds = x.new_tensor([T_bound, p_bound, q_bound, r_bound]).view(1, -1, 1).expand(bs, -1, -1)
+
+        # Use soft saturation function tanh to avoid sudden control cutoffs
+        u = torch.tanh(u_raw * self.saturation_factor) * self.bounds.to(x.device) + uref
+        # u = u_raw + uref
 
         return u
 

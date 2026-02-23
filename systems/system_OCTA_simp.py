@@ -2,9 +2,10 @@ import torch
 
 num_dim_x = 9
 num_dim_control = 4
+num_dim_noise = 4
 
 g = 9.81
-m = 1.0  # mass of the octocopter
+m = 1.8  # mass of the octocopter
 
 
 def f_func(x):
@@ -105,3 +106,8 @@ def Bbot_func(B):
     # Stack to shape bs x n x (n-m)
     Bbot = torch.stack(Bbot, dim=0).type(B.type())
     return Bbot
+
+
+def B_w_func(x):
+    bs = x.shape[0]
+    B_w = torch.zeros(bs, num_dim_x, num_dim_noise).type(x.type())

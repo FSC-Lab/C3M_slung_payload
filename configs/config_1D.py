@@ -6,26 +6,27 @@ from utils import temp_seed
 v_l = -2.
 v_h = 2.
 
+X_REF = np.array([0., 0.]).reshape(-1,1)
 
-X_MIN = np.array([-50., v_l]).reshape(-1,1)
-X_MAX = np.array([50., v_h]).reshape(-1,1)
+X_MIN = np.array([-10., v_l]).reshape(-1,1)
+X_MAX = np.array([10., v_h]).reshape(-1,1)
 
 lim = 1.  # Larger than the initial error for better performance
-XE_MIN = np.array([-25, -lim]).reshape(-1,1)
-XE_MAX = np.array([25, lim]).reshape(-1,1)
+XE_MIN = np.array([-5, -lim]).reshape(-1,1)
+XE_MAX = np.array([5, lim]).reshape(-1,1)
 
 UREF_MIN = np.array([-1.]).reshape(-1,1)
 UREF_MAX = np.array([ 1.]).reshape(-1,1)
 
 # for sampling ref
-X_INIT_MIN = np.array([0., 0.])
-X_INIT_MAX = np.array([0., 0.])
+X_INIT_MIN = np.array([5.0, 0.])
+X_INIT_MAX = np.array([5.0, 0.])
 
-XE_INIT_MIN = np.array([-10, 0.])
-XE_INIT_MAX = np.array([ 10, 0.])
+XE_INIT_MIN = np.array([-5.0, 0.0])
+XE_INIT_MAX = np.array([-5.0, 0.0])
 
-time_bound = 6.
-time_step = 0.03
+time_bound = 10.
+time_step = 0.01
 t = np.arange(0, time_bound, time_step)
 
 state_weights = np.array([1,1,0.1,0.1])
@@ -33,8 +34,8 @@ state_weights = np.array([1,1,0.1,0.1])
 def system_reset(seed):
     SEED_MAX = 10000000
     with temp_seed(int(seed * SEED_MAX)):
-        xref_0 = np.array([0.,0.])
-        xe_0 = np.array([0.,0.])
+        xref_0 = X_INIT_MIN + np.random.rand(len(X_INIT_MIN)) * (X_INIT_MAX - X_INIT_MIN)
+        xe_0 = XE_INIT_MIN + np.random.rand(len(XE_INIT_MIN)) * (XE_INIT_MAX - XE_INIT_MIN)
         x_0 = xref_0 + xe_0
 
         freqs = list(range(1,10+1))

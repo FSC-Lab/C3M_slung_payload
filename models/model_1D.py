@@ -6,6 +6,9 @@ import numpy as np
 effective_dim_start = 1
 effective_dim_end = 2
 
+u_max = 3.0
+saturation_factor = 0.1 
+
 class U_FUNC(nn.Module):
     """docstring for U_FUNC."""
 
@@ -16,18 +19,21 @@ class U_FUNC(nn.Module):
         self.num_dim_x = num_dim_x
         self.num_dim_control = num_dim_control
 
-    def forward(self, x, xe, uref):
+    def forward(self, x, xstar, uref):
         # x: B x n x 1
         # u: B x m x 1
         bs = x.shape[0]
 
-        # w1_xxref = self.model_u_w1(torch.cat([x,(x-xe)],dim=1).squeeze(-1)).reshape(bs, self.num_dim_control, -1)
-        # w1_xx = self.model_u_w1(torch.cat([x,x],dim=1).squeeze(-1)).reshape(bs, self.num_dim_control, -1)
-        # u = w1_xxref - w1_xx + uref
+        w1 = self.model_u_w1(torch.cat([x[:,effective_dim_start:effective_dim_end,:],(xstar)[:,effective_dim_start:effective_dim_end,:]],dim=1).squeeze(-1)).reshape(bs, -1, self.num_dim_x)
+        w2 = self.model_u_w2(torch.cat([x[:,effective_dim_start:effective_dim_end,:],(xstar)[:,effective_dim_start:effective_dim_end,:]],dim=1).squeeze(-1)).reshape(bs, self.num_dim_control, -1)
 
-        w1_xe = self.model_u_w1(torch.cat([x,xe],dim=1).squeeze(-1)).reshape(bs, self.num_dim_control, -1)
-        w1_x0 = self.model_u_w1(torch.cat([x,torch.zeros(xe.shape).type(xe.type())],dim=1).squeeze(-1)).reshape(bs, self.num_dim_control, -1)
-        u = 3*torch.tanh(w1_xe - w1_x0) + uref
+        # Compute control action with proper scaling
+        xe = x - xstar
+        u_raw = w2.matmul(torch.tanh(w1.matmul(xe)))
+
+        # Use soft saturation function tanh
+        # u = u_max * torch.tanh(u_raw * saturation_factor) + uref
+        u = u_raw + uref
 
         return u
 
@@ -45,14 +51,14 @@ def get_model(num_dim_x, num_dim_control, w_lb, use_cuda = False):
 
     c = 3 * num_dim_x
     model_u_w1 = torch.nn.Sequential(
-        torch.nn.Linear(2*num_dim_x, 128, bias=True),
+        torch.nn.Linear(2*dim, 128, bias=True),
         torch.nn.Tanh(),
-        torch.nn.Linear(128, num_dim_control, bias=True))
+        torch.nn.Linear(128, c*num_dim_x, bias=True))
 
     model_u_w2 = torch.nn.Sequential(
-        torch.nn.Linear(2*num_dim_x, 128, bias=True),
+        torch.nn.Linear(2*dim, 128, bias=True),
         torch.nn.Tanh(),
-        torch.nn.Linear(128, num_dim_control, bias=True))
+        torch.nn.Linear(128, num_dim_control*c, bias=True))
 
     if use_cuda:
         model_W = model_W.cuda()
@@ -74,7 +80,6 @@ def get_model(num_dim_x, num_dim_control, w_lb, use_cuda = False):
         W = W.transpose(1,2).matmul(W)
         W = W + w_lb * torch.eye(num_dim_x).view(1, num_dim_x, num_dim_x).type(x.type())
         return W
-
 
     u_func = U_FUNC(model_u_w1, model_u_w2, num_dim_x, num_dim_control)
 

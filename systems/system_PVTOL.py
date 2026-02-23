@@ -73,3 +73,9 @@ def DBDx_func(x):
     # ret: bs x n x n x m
     bs = x.shape[0]
     return torch.zeros(bs, num_dim_x, num_dim_x, num_dim_control).type(x.type())
+
+def Bbot_func(B):
+    bs = B.shape[0]
+    Bbot = torch.zeros(bs, num_dim_x, num_dim_x - num_dim_control).type(B.type())
+    Bbot[:, 0:num_dim_x - num_dim_control, :] = torch.eye(4).view(1, 4, 4).expand(bs, 4, 4).type(B.type())
+    return Bbot

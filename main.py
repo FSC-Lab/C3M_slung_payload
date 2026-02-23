@@ -21,9 +21,9 @@ parser.add_argument('--task', type=str,
                         default='CAR', help='Name of the model.')
 parser.add_argument('--no_cuda', dest='use_cuda', action='store_false', help='Disable cuda.')
 parser.set_defaults(use_cuda=True)
-parser.add_argument('--bs', type=int, default=256, help='Batch size.')
-parser.add_argument('--num_train', type=int, default=256*64, help='Number of samples for training.') # 1024 * 128
-parser.add_argument('--num_test', type=int, default=256*16, help='Number of samples for testing.') # 1024 * 32
+parser.add_argument('--bs', type=int, default=1024, help='Batch size.')
+parser.add_argument('--num_train', type=int, default=1024*128, help='Number of samples for training.') # 1024 * 128
+parser.add_argument('--num_test', type=int, default=1024*32, help='Number of samples for testing.') # 1024 * 32
 parser.add_argument('--lr', dest='learning_rate', type=float, default=0.001, help='Base learning rate.')
 parser.add_argument('--epochs', type=int, default=15, help='Number of training epochs.')
 parser.add_argument('--lr_step', type=int, default=5, help='')
@@ -35,6 +35,9 @@ parser.add_argument('--resume', type=str, default=None, help='Path to checkpoint
 
 args = parser.parse_args()
 
+# Ensure the log directory exists
+os.makedirs(args.log, exist_ok=True)
+# Copies all files into log for reference
 os.system('cp *.py '+args.log)
 os.system('cp -r models/ '+args.log)
 os.system('cp -r configs/ '+args.log)
@@ -43,7 +46,6 @@ os.system('cp -r systems/ '+args.log)
 epsilon = args._lambda * 0.1
 
 config = importlib.import_module('config_'+args.task)
-X_REF = config.X_REF  # if have
 X_MIN = config.X_MIN
 X_MAX = config.X_MAX
 U_MIN = config.UREF_MIN
@@ -171,8 +173,7 @@ def forward(x, xref, uref, _lambda, verbose=False, acc=False, detach=False):
         DBDx[:,:,:,i] = Jacobian(B[:,:,i].unsqueeze(-1), x)
 
     _Bbot = Bbot_func(B)
-    # _Bbot = Bbot_func(x)  # Bbot: bs x n x (n-m)  # For usual training
-    u = u_func(x, x - xref, uref) # u: bs x m x 1 # TODO: x - xref
+    u = u_func(x, xref, uref) # u: bs x m x 1 
     K = Jacobian(u, x)
 
     A = DfDx + sum([u[:, i, 0].unsqueeze(-1).unsqueeze(-1) * DBDx[:, :, :, i] for i in range(num_dim_control)])
@@ -181,9 +182,10 @@ def forward(x, xref, uref, _lambda, verbose=False, acc=False, detach=False):
     dot_W = weighted_gradients(W, dot_x, x, detach=detach) # DWDt
     if detach:
         Contraction = dot_M + (A + B.matmul(K)).transpose(1,2).matmul(M.detach()) + M.detach().matmul(A + B.matmul(K)) + 2 * _lambda * M.detach()
+        # Contraction = W.detach().matmul(Contraction).matmul(W.detach())
     else:
         Contraction = dot_M + (A + B.matmul(K)).transpose(1,2).matmul(M) + M.matmul(A + B.matmul(K)) + 2 * _lambda * M
-
+        # Contraction = W.matmul(Contraction).matmul(W)
     # C1
     C1_inner = - weighted_gradients(W, f, x) + DfDx.matmul(W) + W.matmul(DfDx.transpose(1,2)) + 2 * _lambda * W
     C1_LHS_1 = _Bbot.transpose(1,2).matmul(C1_inner).matmul(_Bbot) # this has to be a negative definite matrix
@@ -203,6 +205,23 @@ def forward(x, xref, uref, _lambda, verbose=False, acc=False, detach=False):
     loss += loss_pos_matrix_random_sampling(args.w_ub * torch.eye(W.shape[-1]).unsqueeze(0).type(x.type()) - W)
     loss += 1. * sum([1.*(C2**2).reshape(bs,-1).sum(dim=1).mean() for C2 in C2s])
     
+    # # Control barrier function loss term for 1D point mass velocity limit
+    v_max = 1.5
+    alpha = 0.1
+    v = x[:,1,:]
+    u0 = u[:,0,:]
+    barrier_penalty = 1. * torch.relu(2*v*u0 - alpha*(v_max**2 - v**2)).mean()
+    # if epoch >= 5:
+    #     loss += barrier_penalty
+
+    # # Control barrier function loss term for planar quadrotor roll angle limit
+    # phi_max = torch.tensor([np.pi / 6]).type(x.type())  # 30 degrees
+    # alpha = 0.5
+    # phi = x[:,4,:]
+    # phi_dot = u[:,1,:]
+    # barrier_penalty = 1. * torch.relu(torch.sin(phi)*phi_dot - alpha*(torch.cos(phi) - torch.cos(phi_max))).mean()
+    # loss += barrier_penalty
+
     # Add a penalty for control inputs larger than 3
     control_penalty = torch.relu(u.abs() - 10).sum(dim=1).mean()
     # loss += 1. * control_penalty
@@ -210,9 +229,9 @@ def forward(x, xref, uref, _lambda, verbose=False, acc=False, detach=False):
     if verbose:
         print(torch.symeig(Contraction)[0].min(dim=1)[0].mean(), torch.symeig(Contraction)[0].max(dim=1)[0].mean(), torch.symeig(Contraction)[0].mean())
     if acc:
-        return loss, ((torch.linalg.eigvalsh(Contraction, UPLO='L') >= 0).sum(dim=1) == 0).cpu().detach().numpy(), ((torch.linalg.eigvalsh(C1_LHS_1, UPLO='L') >= 0).sum(dim=1) == 0).cpu().detach().numpy(), sum([1.*(C2**2).reshape(bs,-1).sum(dim=1).mean() for C2 in C2s]).item(), control_penalty.item()
+        return loss, ((torch.linalg.eigvalsh(Contraction, UPLO='L') >= 0).sum(dim=1) == 0).cpu().detach().numpy(), ((torch.linalg.eigvalsh(C1_LHS_1, UPLO='L') >= 0).sum(dim=1) == 0).cpu().detach().numpy(), sum([1.*(C2**2).reshape(bs,-1).sum(dim=1).mean() for C2 in C2s]).item(), control_penalty.item(), barrier_penalty.item()
     else:
-        return loss, None, None, None, None
+        return loss, None, None, None, None, None
 
 optimizer = torch.optim.Adam(list(model_W.parameters()) + list(model_Wbot.parameters()) + list(model_u_w1.parameters()) + list(model_u_w2.parameters()), lr=args.learning_rate)
 
@@ -229,6 +248,7 @@ def trainval(X, bs=args.bs, train=True, _lambda=args._lambda, acc=False, detach=
     total_p2 = 0
     total_l3 = 0
     total_c4 = 0
+    total_b5 = 0
 
     if train:
         _iter = tqdm(range(len(X) // bs))
@@ -252,7 +272,7 @@ def trainval(X, bs=args.bs, train=True, _lambda=args._lambda, acc=False, detach=
 
         start = time.time()
 
-        loss, p1, p2, l3, c4 = forward(x, xref, uref, _lambda=_lambda, verbose=False if not train else False, acc=acc, detach=detach)
+        loss, p1, p2, l3, c4, b5 = forward(x, xref, uref, _lambda=_lambda, verbose=False if not train else False, acc=acc, detach=detach)
 
         start = time.time()
         if train:
@@ -267,7 +287,8 @@ def trainval(X, bs=args.bs, train=True, _lambda=args._lambda, acc=False, detach=
             total_p2 += p2.sum()
             total_l3 += l3 * x.shape[0]
             total_c4 += c4 * x.shape[0]
-    return total_loss / len(X), total_p1 / len(X), total_p2 / len(X), total_l3/ len(X), total_c4 / len(X)
+            total_b5 += b5 * x.shape[0]
+    return total_loss / len(X), total_p1 / len(X), total_p2 / len(X), total_l3/ len(X), total_c4 / len(X), total_b5 / len(X)
 
 
 best_acc = 0
@@ -292,12 +313,12 @@ if args.resume is not None:
     precs = checkpoint['precs']
     print("Loaded model with loss/p1/p2/l3/c4: ", precs)
 
-for epoch in range(start_epoch, args.epochs):
+for epoch in range(start_epoch, args.epochs):   
     adjust_learning_rate(optimizer, epoch)
-    loss, _, _, _, _ = trainval(X_tr, train=True, _lambda=args._lambda, acc=False, detach=True if epoch < args.lr_step else False)
+    loss, _, _, _, _, _ = trainval(X_tr, train=True, _lambda=args._lambda, acc=False, detach=True if epoch < args.lr_step else False)
     print("Training loss: ", loss)
-    loss, p1, p2, l3, c4 = trainval(X_te, train=False, _lambda=0., acc=True, detach=False)
-    print("Epoch %d: Testing loss/p1/p2/l3/c4: "%epoch, loss, p1, p2, l3, c4)  # Ideal: 0 (total loss), 1 (probability of contraction condition being satisfied), 1 (probability of C1 being satisfied), 0 (mean of C2), 0 (mean of control penalty)
+    loss, p1, p2, l3, c4, b5 = trainval(X_te, train=False, _lambda=0., acc=True, detach=False)
+    print("Epoch %d: Testing loss/p1/p2/l3/c4/b5: "%epoch, loss, p1, p2, l3, c4, b5)  # Ideal: 0 (total loss), 1 (probability of contraction condition being satisfied), 1 (probability of C1 being satisfied), 0 (mean of C2), 0 (mean of control penalty)
 
     if p1+p2 >= best_acc:
         best_acc = p1 + p2
@@ -305,7 +326,7 @@ for epoch in range(start_epoch, args.epochs):
         filename_controller = args.log+'/controller_best.pth.tar'
         torch.save({
             'args': args,
-            'precs': (loss, p1, p2, l3, c4),
+            'precs': (loss, p1, p2, l3, c4, b5),
             'model_W': model_W.state_dict(),
             'model_Wbot': model_Wbot.state_dict(),
             'model_u_w1': model_u_w1.state_dict(),
@@ -314,4 +335,55 @@ for epoch in range(start_epoch, args.epochs):
             'epoch': epoch
         }, filename)
         torch.save(u_func, filename_controller)
+
         
+# optimizer_LBFGS = torch.optim.LBFGS(list(model_W.parameters()) + list(model_Wbot.parameters()) + list(model_u_w1.parameters()) + list(model_u_w2.parameters()), lr=0.1, max_iter=20, history_size=10, line_search_fn='strong_wolfe')
+# X_tr_lbfgs = X_tr[:len(X_tr)//4]  # Use portion of the training data for L-BFGS
+
+# def lbfgs_closure():
+#     optimizer_LBFGS.zero_grad()
+#     loss = compute_batch_loss(X_tr_lbfgs, _lambda=args._lambda, acc=False, detach=False)
+#     print("L-BFGS loss: ", loss.item())
+#     loss.backward()
+#     return loss
+
+# def compute_batch_loss(X, _lambda=args._lambda, acc=False, detach=False):
+#     x = []; xref = []; uref = []; 
+#     for id in range(len(X)):
+#         if args.use_cuda:
+#             x.append(torch.from_numpy(X[id][0]).float().cuda())
+#             xref.append(torch.from_numpy(X[id][1]).float().cuda())
+#             uref.append(torch.from_numpy(X[id][2]).float().cuda())
+#         else:
+#             x.append(torch.from_numpy(X[id][0]).float())
+#             xref.append(torch.from_numpy(X[id][1]).float())
+#             uref.append(torch.from_numpy(X[id][2]).float())
+
+#     x, xref, uref = (torch.stack(d).detach() for d in (x, xref, uref))
+#     x = x.requires_grad_()
+
+#     loss, p1, p2, l3, c4, b5 = forward(x, xref, uref, _lambda=_lambda, verbose=False, acc=acc, detach=detach)
+#     return loss
+
+# print("Starting L-BFGS optimization...")
+
+# optimizer_LBFGS.step(lbfgs_closure)
+
+# loss, p1, p2, l3, c4, b5 = trainval(X_te, train=False, _lambda=0., acc=True, detach=False)
+# print("Epoch %d: Testing loss/p1/p2/l3/c4/b5: "%epoch, loss, p1, p2, l3, c4, b5)  # Ideal: 0 (total loss), 1 (probability of contraction condition being satisfied), 1 (probability of C1 being satisfied), 0 (mean of C2), 0 (mean of control penalty)
+
+# filename = args.log+'/model_best.pth.tar'
+# filename_controller = args.log+'/controller_best.pth.tar'
+# torch.save({
+#     'args': args,
+#     'precs': (loss, p1, p2, l3, c4, b5),
+#     'model_W': model_W.state_dict(),
+#     'model_Wbot': model_Wbot.state_dict(),
+#     'model_u_w1': model_u_w1.state_dict(),
+#     'model_u_w2': model_u_w2.state_dict(),
+#     'optimizer': optimizer.state_dict(),
+#     'epoch': epoch
+# }, filename)
+# torch.save(u_func, filename_controller)
+
+# print("Finished L-BFGS optimization")

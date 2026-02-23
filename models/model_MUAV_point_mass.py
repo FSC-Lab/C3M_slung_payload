@@ -23,15 +23,16 @@ class U_FUNC(nn.Module):
         self.num_dim_x = num_dim_x
         self.num_dim_control = num_dim_control
 
-    def forward(self, x, xe, uref):
+    def forward(self, x, xstar, uref):
         # x: B x n x 1
         # u: B x m x 1
         bs = x.shape[0]
 
-        w1 = self.model_u_w1(torch.cat([x[:,effective_dim_start:effective_dim_end,:],(x-xe)[:,effective_dim_start:effective_dim_end,:]],dim=1).squeeze(-1)).reshape(bs, -1, self.num_dim_x)
-        w2 = self.model_u_w2(torch.cat([x[:,effective_dim_start:effective_dim_end,:],(x-xe)[:,effective_dim_start:effective_dim_end,:]],dim=1).squeeze(-1)).reshape(bs, self.num_dim_control, -1)
+        w1 = self.model_u_w1(torch.cat([x[:,effective_dim_start:effective_dim_end,:],(xstar)[:,effective_dim_start:effective_dim_end,:]],dim=1).squeeze(-1)).reshape(bs, -1, self.num_dim_x)
+        w2 = self.model_u_w2(torch.cat([x[:,effective_dim_start:effective_dim_end,:],(xstar)[:,effective_dim_start:effective_dim_end,:]],dim=1).squeeze(-1)).reshape(bs, self.num_dim_control, -1)
         
         # Compute control action with proper scaling
+        xe = x - xstar
         u_raw = w2.matmul(torch.tanh(w1.matmul(xe)))
         
         # Apply control bounds with smoother saturation

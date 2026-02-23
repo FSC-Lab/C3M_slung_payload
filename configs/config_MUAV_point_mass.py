@@ -18,13 +18,14 @@ m_p = 1.3
 m_q = [1.5, 1.5, 1.5]  # mass of the quadrotors
 
 # Circular path parameters
-r_c = 2.0
-v_c = 0.5
+r_c = 2
+v_c = 0.2
+omega_c = 0.1
 
 # Figure 8 path parameters
-ate_x = 20.0
-ate_y = 10.0
-omega = 0.05
+rx_8 = 3.0
+ry_8 = 3.0
+omega_8 = 0.1
 
 # # Reference state (hovering configuration)
 # X_REF = np.array([
@@ -41,7 +42,7 @@ X_MIN = np.array([
     -r_j_proj_x, -r_j_proj_y, 
     -r_j_proj_x, -r_j_proj_y,
     -r_j_proj_x, -r_j_proj_y,  # cable projection bounds
-    -1.5, -2.5, -2.5,  # payload velocity bounds
+    -2.5, -2.5, -2.5,  # payload velocity bounds
     -0.5, -0.5, -0.5, -0.5, -0.5, -0.5   # cable velocity bounds
 ]).reshape(-1,1)
 
@@ -50,7 +51,7 @@ X_MAX = np.array([
     r_j_proj_x, r_j_proj_y, 
     r_j_proj_x, r_j_proj_y,
     r_j_proj_x, r_j_proj_y,   # cable projection bounds
-    3.5, 2.5, 2.5,   # payload velocity bounds
+    2.5, 2.5, 2.5,   # payload velocity bounds
     0.5, 0.5, 0.5, 0.5, 0.5, 0.5   # cable velocity bounds
 ]).reshape(-1,1)
 
@@ -99,35 +100,42 @@ XE_MAX = np.array([
 #     0., 0., 0., 0., 0., 0.   # cable velocities
 # ])
 
-# Circular path initial condition
-X_INIT_MIN = np.array([
-    r_c, 0., 0.,  # payload position
-    0.98 * math.sin(theta_z), 0., # Drone 1 cable position (r_1_x, r_1_y)
-    -0.98 * math.sin(theta_xy) * math.sin(theta_z), 0.98 * math.sin(theta_z) * math.cos(theta_xy),  # Drone 2 cable position (r_2_x, r_2_y)
-    -0.98 * math.sin(theta_xy) * math.sin(theta_z), -0.98 * math.sin(theta_z) * math.cos(theta_xy),  # Drone 3 cable position (r_3_x, r_3_y)
-    0., v_c, 0.,  # payload velocity
-    0., 0., 0., 0., 0., 0.   # cable velocities
-])
-
-# Figure 8 path initial condition
+# # Circular path initial condition
 # X_INIT_MIN = np.array([
-#     0., 0., 0.,  # payload position
+#     r_c, 0., 0.,  # payload position
 #     0.98 * math.sin(theta_z), 0., # Drone 1 cable position (r_1_x, r_1_y)
 #     -0.98 * math.sin(theta_xy) * math.sin(theta_z), 0.98 * math.sin(theta_z) * math.cos(theta_xy),  # Drone 2 cable position (r_2_x, r_2_y)
 #     -0.98 * math.sin(theta_xy) * math.sin(theta_z), -0.98 * math.sin(theta_z) * math.cos(theta_xy),  # Drone 3 cable position (r_3_x, r_3_y)
-#     ate_x * omega, ate_y * omega , 0.,  # payload velocity
+#     0., r_c * omega_c, 0.,  # payload velocity
 #     0., 0., 0., 0., 0., 0.   # cable velocities
 # ])
 
+# Figure 8 path initial condition
+X_INIT_MIN = np.array([
+    0., 0., 0.,  # payload position
+    0.98 * math.sin(theta_z), 0.,  # Drone 1 cable position (r_1_x, r_1_y)
+    -0.98 * math.sin(theta_xy) * math.sin(theta_z), 0.98 * math.sin(theta_z) * math.cos(theta_xy),  # Drone 2 cable position (r_2_x, r_2_y)
+    -0.98 * math.sin(theta_xy) * math.sin(theta_z), -0.98 * math.sin(theta_z) * math.cos(theta_xy),  # Drone 3 cable position (r_3_x, r_3_y)
+    rx_8 * omega_8, ry_8 * omega_8, 0.,  # payload velocity
+    0., 0., 0., 0., 0., 0.   # cable velocities
+])
+
 X_INIT_MAX = X_INIT_MIN
 
-XE_INIT_MIN = 0.5*XE_MIN.flatten()
+# Initial error bounds for simulations
+XE_INIT_MIN = np.array([-0.5, -0.5, -0.5,
+                        -0.1, -0.1, -0.1, -0.1, -0.1, -0.1,
+                        -0.2, -0.2, -0.2,
+                        -0.05, -0.05, -0.05, -0.05, -0.05, -0.05])
 
-XE_INIT_MAX = 0.5*XE_MAX.flatten()
+XE_INIT_MAX = np.array([0.5, 0.5, 0.5,
+                        0.1, 0.1, 0.1, 0.1, 0.1, 0.1,
+                        0.2, 0.2, 0.2,
+                        0.05, 0.05, 0.05, 0.05, 0.05, 0.05])
 
 # Simulation parameters
-time_bound = 66
-time_step = 0.03
+time_bound = 63 # Circular 63s period, Figure 8 63s period
+time_step = 0.01
 t = np.arange(0, time_bound, time_step)
 
 
@@ -147,20 +155,20 @@ def system_reset(seed):
             # Control inputs are delta forces (deviations from hover)
             # Baseline gravity compensation is already handled in system dynamics F_g term
             a_c = 1 / 3 * (m_p + sum(m_q)) * np.array([  # Centripetal acceleration
-                -v_c**2 / r_c * math.cos(v_c/r_c*_t), -v_c**2 / r_c * math.sin(v_c/r_c*_t), 0., 
-                -v_c**2 / r_c * math.cos(v_c/r_c*_t), -v_c**2 / r_c * math.sin(v_c/r_c*_t), 0., 
-                -v_c**2 / r_c * math.cos(v_c/r_c*_t), -v_c**2 / r_c * math.sin(v_c/r_c*_t), 0., ])
+                -r_c * omega_c**2 * math.cos(omega_c*_t), -r_c * omega_c**2 * math.sin(omega_c*_t), 0., 
+                -r_c * omega_c**2 * math.cos(omega_c*_t), -r_c * omega_c**2 * math.sin(omega_c*_t), 0., 
+                -r_c * omega_c**2 * math.cos(omega_c*_t), -r_c * omega_c**2 * math.sin(omega_c*_t), 0., ])
             
             a_ate = 1 / 3 * (m_p + sum(m_q)) * np.array([  # Centripetal acceleration
-                -ate_x * omega**2 * math.sin(omega*_t), -2 * ate_y * omega**2 * math.sin(2*omega*_t), 0., 
-                -ate_x * omega**2 * math.sin(omega*_t), -2 * ate_y * omega**2 * math.sin(2*omega*_t), 0., 
-                -ate_x * omega**2 * math.sin(omega*_t), -2 * ate_y * omega**2 * math.sin(2*omega*_t), 0., ])
+                -rx_8 * omega_8**2 * math.sin(omega_8*_t), -2 * ry_8 * omega_8**2 * math.sin(2*omega_8*_t), 0., 
+                -rx_8 * omega_8**2 * math.sin(omega_8*_t), -2 * ry_8 * omega_8**2 * math.sin(2*omega_8*_t), 0., 
+                -rx_8 * omega_8**2 * math.sin(omega_8*_t), -2 * ry_8 * omega_8**2 * math.sin(2*omega_8*_t), 0., ])
                 
             u = 1 / 3 * m_p * 9.81 * np.array([
                 math.tan(theta_z), 0., 1.,  # Quadrotor 1: [delta_fx, delta_fy, delta_fz]
                 - math.sin(theta_xy) * math.tan(theta_z), math.tan(theta_z) * math.cos(theta_xy), 1.,  # Quadrotor 2: [delta_fx, delta_fy, delta_fz]
                 - math.sin(theta_xy) * math.tan(theta_z), -math.tan(theta_z) * math.cos(theta_xy), 1.   # Quadrotor 3: [delta_fx, delta_fy, delta_fz]
-            ]) + a_c
+            ]) + a_ate
             
             # Add small disturbances for training robustness
             #for freq, weight in zip(freqs, weights):

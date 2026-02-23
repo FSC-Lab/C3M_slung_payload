@@ -1,5 +1,9 @@
 import contextlib
 import numpy as np
+from collections import deque
+from utils_attitude_tracking import *
+from utils_ude import *
+from utils_barrier import *
 
 @contextlib.contextmanager
 def temp_seed(seed):
@@ -20,9 +24,7 @@ def EulerIntegrate(controller, f, B, xstar, ustar, xinit, t_max = 10, dt = 0.05,
     trace.append(xcurr)
 
     for i in range(len(t)):
-        if with_tracking:
-            xe = xcurr - xstar[i]
-        ui = controller(xcurr, xe, ustar[i]) if with_tracking else ustar[i]
+        ui = controller(xcurr, xstar[i], ustar[i]) if with_tracking else ustar[i]
         if with_tracking:
             #  print(xcurr.reshape(-1), xstar[i].reshape(-1), ui.reshape(-1))
             pass
@@ -32,8 +34,7 @@ def EulerIntegrate(controller, f, B, xstar, ustar, xinit, t_max = 10, dt = 0.05,
         noise = np.random.randn(*xcurr.shape) * sigma
         noise[noise>noise_bound] = noise_bound
         noise[noise<-noise_bound] = -noise_bound
-
-        dx = f(xcurr) + B(xcurr).dot(ui) + noise
+        dx = f(xcurr) + B(xcurr).dot(ui)
         xnext = xcurr + dx*dt
         # xnext[xnext>100] = 100
         # xnext[xnext<-100] = -100
@@ -54,9 +55,7 @@ def RK4(controller, f, B, xstar, ustar, xinit, t_max = 10, dt = 0.05, with_track
     trace.append(xcurr)
 
     for i in range(len(t)):
-        if with_tracking:
-            xe = xcurr - xstar[i]
-        ui = controller(xcurr, xe, ustar[i]) if with_tracking else ustar[i]
+        ui = controller(xcurr, xstar[i], ustar[i]) if with_tracking else ustar[i]
         if with_tracking:
             #  print(xcurr.reshape(-1), xstar[i].reshape(-1), ui.reshape(-1))
             pass
@@ -66,14 +65,20 @@ def RK4(controller, f, B, xstar, ustar, xinit, t_max = 10, dt = 0.05, with_track
         noise = np.random.randn(*xcurr.shape) * sigma
         noise[noise>noise_bound] = noise_bound
         noise[noise<-noise_bound] = -noise_bound
+
+        ui_bar = ui
+        # if with_tracking:
+        #     #ui_bar = barrier_control_1D(xcurr[1:2], ui)
+        #     ui_bar[1:2] = barrier_control_planar_quad(xcurr[4:5], ui[1:2])
+
         
-        k1 = f(xcurr) + B(xcurr).dot(ui)
-        ui_k1 = controller(xcurr + 0.5*dt*k1, xe, ustar[i]) if with_tracking else ustar[i]
-        k2 = f(xcurr + 0.5*dt*k1) + B(xcurr + 0.5*dt*k1).dot(ui_k1)
-        ui_k2 = controller(xcurr + 0.5*dt*k2, xe, ustar[i]) if with_tracking else ustar[i]
-        k3 = f(xcurr + 0.5*dt*k2) + B(xcurr + 0.5*dt*k2).dot(ui_k2)
-        ui_k3 = controller(xcurr + dt*k3, xe, ustar[i]) if with_tracking else ustar[i]
-        k4 = f(xcurr + dt*k3) + B(xcurr + dt*k3).dot(ui_k3)
+        k1 = f(xcurr) + B(xcurr).dot(ui_bar)
+        # ui_k1 = controller(xcurr + 0.5*dt*k1, xstar[i], ustar[i]) if with_tracking else ustar[i]
+        k2 = f(xcurr + 0.5*dt*k1) + B(xcurr + 0.5*dt*k1).dot(ui_bar)
+        # ui_k2 = controller(xcurr + 0.5*dt*k2, xstar[i], ustar[i]) if with_tracking else ustar[i]
+        k3 = f(xcurr + 0.5*dt*k2) + B(xcurr + 0.5*dt*k2).dot(ui_bar)
+        # ui_k3 = controller(xcurr + dt*k3, xstar[i], ustar[i]) if with_tracking else ustar[i]
+        k4 = f(xcurr + dt*k3) + B(xcurr + dt*k3).dot(ui_bar)
 
         dx = (k1 + 2*k2 + 2*k3 + k4) / 6
         xnext = xcurr + dx*dt
@@ -85,13 +90,118 @@ def RK4(controller, f, B, xstar, ustar, xinit, t_max = 10, dt = 0.05, with_track
         xcurr = xnext
     return trace, u
 
-def RK4_UDE(controller, f, B, B_w, num_dim_noise, xstar, ustar, xinit, t_max = 10, dt = 0.05, with_tracking = False, sigma = 0., disturbance_switch = False, noise_bound = None):
+
+def RK4_Attitude_Tracking(controller, f, B, xstar, ustar, xinit, t_max=10, dt=0.05, with_tracking=False, sigma=0., noise_bound=None):
+    t = np.arange(0, t_max, dt)
+    trace = []
+    trace_att = []
+    u = []
+    u_C3M = []
+    
+    # Initilize states
+    xcurr = xinit
+    q_init = euler_to_quat(0, 0, 0) # Define intial attitude (roll, pitch, yaw)
+    q_init = quat_normalize(q_init)
+    omega_init = np.array([[0], [0], [0]]) # Define intial angular velocity
+    attinit = np.vstack([q_init, q_init, q_init, omega_init, omega_init, omega_init])  # Initial attitude state vector for each quadcopter
+    attcurr = attinit
+    
+    # All intial values are set, ready to run with the RK4 integrator with the controller
+    # Set Controller here, use this to generate the input to the system that then gets a force
+    # generated for each quadcopter
+    # Extract out attitude and implement the attitude tracker mechanism
+    # Establish intial values of zero for the R and omega_b components
+    # Attitude Dynamics update
+    # Set initial variable for generic implementation
+
+    trace.append(xcurr)
+    trace_att.append(attcurr)
+
+    # Initialize list of desired inputs
+    f_d_init = np.array([[0], [0], [0]])
+    f_d_1_list = deque([f_d_init, f_d_init, f_d_init])
+    f_d_2_list = deque([f_d_init, f_d_init, f_d_init])
+    f_d_3_list = deque([f_d_init, f_d_init, f_d_init])
+    # Establish loop
+    
+    for i in range(len(t)):
+        if with_tracking:
+            xe = xcurr - xstar[i]
+        u_C3M_i = controller(xcurr, xe, ustar[i]) if with_tracking else ustar[i]  # Desired force input
+
+        # Noise generation
+        if not noise_bound:
+            noise_bound = 3 * sigma
+        # noise = np.random.randn(num_dim_noise) * sigma
+        noise = np.ones(12) * sigma
+        noise[0] /= 3
+        noise[1] /= -(3*5)
+        noise = noise.reshape(-1, 1)
+        # noise[noise>noise_bound] = noise_bound
+        # noise[noise<-noise_bound] = -noise_bound
+        f_d_1_list.popleft()
+        f_d_2_list.popleft()
+        f_d_3_list.popleft()
+        
+        # Attitude tracking controller
+        # ui: forces of quadrotor after attitude tracking
+        # q_list: quaternions of each quadrotor
+        # omega_list: angular velocities of each quadrotor
+        ui, attnext = attitude_control_module(u_C3M_i, (f_d_1_list, f_d_2_list, f_d_3_list), attcurr, dt, i)  # Get the forces for each quadcopter
+      
+        # RK4 step
+        k1 = f(xcurr) + B(xcurr).dot(ui)
+        u_C3M_i_k1 = controller(xcurr + 0.5*dt*k1, xe, ustar[i])
+        ui_k1, _ = attitude_control_module(u_C3M_i_k1, (f_d_1_list, f_d_2_list, f_d_3_list), attcurr, dt, i)  # Get the forces for each quadcopter
+        k2 = f(xcurr + 0.5*dt*k1) + B(xcurr + 0.5*dt*k1).dot(ui_k1)
+        u_C3M_i_k2 = controller(xcurr + 0.5*dt*k2, xe, ustar[i])
+        ui_k2, _ = attitude_control_module(u_C3M_i_k2, (f_d_1_list, f_d_2_list, f_d_3_list), attcurr, dt, i)  # Get the forces for each quadcopter
+        k3 = f(xcurr + 0.5*dt*k2) + B(xcurr + 0.5*dt*k2).dot(ui_k2)
+        u_C3M_i_k3 = controller(xcurr + dt*k3, xe, ustar[i])
+        ui_k3, _ = attitude_control_module(u_C3M_i_k3, (f_d_1_list, f_d_2_list, f_d_3_list), attcurr, dt, i)  # Get the forces for each quadcopter
+        k4 = f(xcurr + dt*k3) + B(xcurr + dt*k3).dot(ui_k3)    
+        dx = (k1 + 2*k2 + 2*k3 + k4) / 6
+
+        xnext = xcurr + dx*dt
+        # xnext[xnext>100] = 100
+        # xnext[xnext<-100] = -100
+
+        # Update list of desired force vectors        
+        f_d_1_list.append(u_C3M_i[0:3]) # Desired force vector for quadcopter 1
+        f_d_2_list.append(u_C3M_i[3:6]) # Desired force vector for quadcopter 2
+        f_d_3_list.append(u_C3M_i[6:9]) # Desired force vector for quadcopter 3
+        
+        # Store states and inputs
+        trace.append(xnext)
+        trace_att.append(attnext)
+        u_C3M.append(u_C3M_i)
+        u.append(ui)
+        xcurr = xnext
+        attcurr = attnext
+    
+    return trace, trace_att, u_C3M, u  # Return the corrected torque, control, and trajectory
+
+
+def RK4_UDE(controller, f, B, B_w, num_dim_noise, xstar, ustar, xinit, t_max = 10, dt = 0.05, with_tracking = False, sigma = 0.,
+            disturbance_switch = False,
+            ude_active = False,
+            noise_bound = None):
     t = np.arange(0, t_max, dt)
 
+    # ude results. if not active, return zero
+    delta_j_hat = [np.zeros((t.size, 3)), np.zeros((t.size, 3)), np.zeros((t.size, 3))]
+    delta_j_bot_hat = [np.zeros((t.size, 3)), np.zeros((t.size, 3)), np.zeros((t.size, 3))]
+    delta_j_bot_err = [np.zeros((t.size)), np.zeros((t.size)), np.zeros((t.size))]
+    
+    delta_T_hat_int = np.zeros((t.size, 3)) # the integral term for delta_T estimation
+    delta_T_hat = np.zeros((t.size, 3)) # the final delta_T estimation
+    delta_T_err = np.zeros((t.size)) # the estimation error for delta_T
+    
     trace = []
     u = []
 
     xcurr = xinit
+    print(xcurr.shape)
     trace.append(xcurr)
 
     for i in range(len(t)):
@@ -108,25 +218,106 @@ def RK4_UDE(controller, f, B, B_w, num_dim_noise, xstar, ustar, xinit, t_max = 1
         noise = np.ones(num_dim_noise) * sigma
         noise = noise.reshape(-1, 1)
 
+
         if disturbance_switch == True:
             noise = np.zeros(num_dim_noise)
-            noise[0] = 0.1
-            noise[1] = -0.5
-            noise[2:11] = 0.3
+            noise[0] = 0.3
+            noise[1] = -0.2
+            noise[2] = 0.5
+            noise[3:12] = 0.3
             noise = noise.reshape(-1, 1)
 
         # noise[noise>noise_bound] = noise_bound
         # noise[noise<-noise_bound] = -noise_bound
         
+        comp = np.zeros((9, 1))
+
+        if ude_active:
+            comp = GetCompensationForce(delta_j_bot_hat, delta_T_hat, i, xcurr)
+            # add compensation force to the control input
+            ui = ui - comp
+            print("comp:", comp.T)
+
         k1 = f(xcurr) + B(xcurr).dot(ui) + B_w(xcurr).dot(noise)
+        x_dot = k1
         ui_k1 = controller(xcurr + 0.5*dt*k1, xe, ustar[i]) if with_tracking else ustar[i]
+        if ude_active:
+            ui_k1 = ui_k1 - comp
         k2 = f(xcurr + 0.5*dt*k1) + B(xcurr + 0.5*dt*k1).dot(ui_k1) + B_w(xcurr + 0.5*dt*k1).dot(noise)
         ui_k2 = controller(xcurr + 0.5*dt*k2, xe, ustar[i]) if with_tracking else ustar[i]
+        if ude_active:
+            ui_k2 = ui_k2 - comp
         k3 = f(xcurr + 0.5*dt*k2) + B(xcurr + 0.5*dt*k2).dot(ui_k2) + B_w(xcurr + 0.5*dt*k2).dot(noise)
         ui_k3 = controller(xcurr + dt*k3, xe, ustar[i]) if with_tracking else ustar[i]
+        if ude_active:
+            ui_k3 = ui_k3 - comp
         k4 = f(xcurr + dt*k3) + B(xcurr + dt*k3).dot(ui_k3) + B_w(xcurr + dt*k3).dot(noise)
 
         dx = (k1 + 2*k2 + 2*k3 + k4) / 6
+
+        # update the ude for each quadcopter
+        if ude_active and i > 1:
+
+            mt = 1.3 + 3 * 1.5
+            m_j = 1.5
+            m_p = 1.3
+            mBvJ = np.zeros((3, 1))
+            totalF = np.zeros((3, 1))
+            totalDeltaj = np.zeros((3, 1))
+            totalDeltaj_true = np.zeros((3, 1))
+            lambdaT = 1.0
+            for idx in range(3):
+                # get the velocity and acceleration of the payload
+                v_p_dot = np.reshape(x_dot[9:12], (3, 1))
+                # get the quadrotor inertial velocity and acceleration
+                start_sp_idx, end_sp_idx = GetQuadSpeedIdx(idx)
+                start_pos_idx, end_pos_idx = GetQuadPosIdx(idx)
+                v_j = np.reshape(xcurr[start_sp_idx:end_sp_idx], (2, 1))
+                v_j_dot = np.reshape(x_dot[start_sp_idx:end_sp_idx], (2, 1))
+                r_j = np.reshape(xcurr[start_pos_idx:end_pos_idx], (2, 1))
+                B_j, B_j_dot, l_j_vec, BB_j = GetUDEAux(r_j, v_j, l_j=0.98)
+                v_q_dot_j = GetQuadInertialVelAndAcc(v_j, v_j_dot, v_p_dot, B_j, B_j_dot)
+                # get control force
+                start_con_idx, end_con_idx = GetControlForceIdx(idx)
+                delta_f_j = ui[start_con_idx: end_con_idx] # if ude is used, add ude to the control force
+
+                # update ude
+                dhat_j_pre = np.reshape(delta_j_hat[idx][i-1], (3, 1))
+                delta_j_dot = UdeDroneDisturbanceUpdate(1.0, BB_j, delta_f_j, v_q_dot_j, 1.5, dhat_j_pre)
+                # print("delta_0_dot:", delta_0_dot.T)
+                delta_j_hat[idx][i] = delta_j_hat[idx][i-1] + delta_j_dot.T*dt
+                tmp = GetDeltaBot(np.reshape(delta_j_hat[idx][i], (3, 1)), l_j_vec)
+                delta_j_bot_hat[idx][i] = np.squeeze(tmp)
+
+                # get the disturbance estimation error
+                delta_j_bot_err_j, _, delta_j_p =  GetDroneDistErr(idx, noise, l_j_vec, tmp)
+                delta_j_bot_err[idx][i] = delta_j_bot_err_j
+                totalDeltaj_true += delta_j_p
+                # auxiliary variables for delta_T estimation
+                mBvJ += m_j * B_j @ v_j
+                totalF += np.reshape(delta_f_j, (3, 1))
+                totalDeltaj += np.reshape(delta_j_bot_hat[idx][i], (3, 1))
+                # totalDeltaj_true +=  GetDeltaBot(delta_j, l_0_vec)
+            
+            # calculate the delta_T
+            v_p = np.reshape(xcurr[9:12], (3, 1))
+
+            delta_T_int_dot = - lambdaT * (totalF + totalDeltaj + 
+                                           np.reshape(delta_T_hat[i- 1], (3, 1)) +
+                                           m_p * np.array([[0.0], [0.0], [-9.81]]))
+            # print("delta_T_hat[i]:\n", delta_T_hat[i - 1])
+            # print("totalF + totalDeltaj:\n", totalF + totalDeltaj)
+            # print("delta_T_int_dot:\n", delta_T_int_dot)
+            delta_T_hat_int_tmp = np.reshape(delta_T_hat_int[i-1], (3, 1)) + delta_T_int_dot*dt
+            delta_T_hat_int[i] = np.squeeze(delta_T_hat_int_tmp)
+            delta_T_hat[i] = np.squeeze(delta_T_hat_int_tmp + lambdaT * (mt * v_p + mBvJ))
+
+            # get the estimation error
+            totalDeltaT_true = totalDeltaj_true + np.reshape(noise[0:3], (3, 1))
+            tmp2 = delta_T_hat[i] - totalDeltaT_true.T
+            delta_T_err[i] = np.linalg.norm(tmp2)
+
+
         xnext = xcurr + dx*dt 
         # xnext[xnext>100] = 100
         # xnext[xnext<-100] = -100
@@ -134,81 +325,208 @@ def RK4_UDE(controller, f, B, B_w, num_dim_noise, xstar, ustar, xinit, t_max = 1
         trace.append(xnext)
         u.append(ui)
         xcurr = xnext
-    return trace, u
+
+    return trace, u, delta_j_bot_hat, delta_j_bot_err, delta_T_hat, delta_T_err
 
 
-def attitude_thrust_extraction(f_d_p2, f_d_p1, f_d, dt):
-    # f_d = desired force vector at timestep k = T_d * n_d 
-    # f_d_p1 = desired force vector at timestep k-1
-    # f_d_p2 = desired force vector at timestep k-2
-    T_d = np.linalg.norm(f_d)
-    n_d = f_d / T_d
-    n_d_p1 = f_d_p1/np.linalg.norm(f_d_p1)
-    n_d_p2 = f_d_p2/np.linalg.norm(f_d_p2)
-    psi = 0
-    R_IB_d = rotation_matrix_extraction(n_d,psi)
-    R_IB_d_p1 = rotation_matrix_extraction(n_d_p1,psi)
-    R_IB_d_p2 = rotation_matrix_extraction(n_d_p2,psi)
-    omega_d = get_omega(R_IB_d, R_IB_d_p1, dt)
-    omega_d_p1 = get_omega(R_IB_d_p1, R_IB_d_p2, dt)
-    omega_dot_d = get_omega_dot(omega_d, omega_d_p1, dt)
-    return T_d, R_IB_d, omega_d, omega_dot_d
-
-def get_omega(R_IB, R_IB_prev, dt):
-    # Get omega from numerical integration of rotation matrices
-    R_dot = (R_IB - R_IB_prev)/dt
-    omega_cross = np.matmul(np.transpose(R_IB), R_dot)
-    omega_cross = (omega_cross - np.transpose(omega_cross))/2
-    return vee_map(omega_cross)
-
-def get_omega_dot(omega, omega_prev, dt):
-    omega_dot = (omega - omega_prev)/dt
-    return omega_dot
-
-def rotation_matrix_extraction(n_d, psi):
-    # R_IB = [n_x, n_y, n_z]
-    n_z = n_d
-    x_c = np.array([np.cos(psi), np.sin(psi), 0])
-    n_y = np.cross(n_z, x_c)
-    n_y = n_y/np.linalg.norm(n_y)
-    n_x = np.cross(n_y, n_z)
-    R_IB = np.transpose(np.array([n_x, n_y, n_z]))
-    return R_IB
-
-def vee_map(matrix):
-    # Extracts the vector from a 3x3 skew-symmetric matrix.
-    if matrix.shape != (3, 3):
-        raise ValueError("Input must be a 3x3 matrix.")
-    if not np.allclose(matrix, -matrix.T):
-        raise ValueError("Input must be a skew-symmetric matrix.")
+def RK4_system(controller, f, B, B_w, xstar, ustar, xinit, t_max=10, dt=0.05, sigma=0., with_tracking=False, disturbance_switch=False, UDE_switch=False, attitude_tracking_switch=False):
+    t = np.arange(0, t_max, dt)
+    trace = []
+    trace_att = []
+    u = []
+    u_C3M = []
     
-    # Extract the vector components
-    a = matrix[2, 1]
-    b = matrix[0, 2]
-    c = matrix[1, 0]
+    # Initilize states
+    xcurr = xinit
+    q_init = euler_to_quat(0, 0, 0) # Define initial attitude (roll, pitch, yaw)
+    q_init = quat_normalize(q_init)
+    omega_init = np.array([[0], [0], [0]]) # Define initial angular velocity
+    attinit = np.vstack([q_init, q_init, q_init, omega_init, omega_init, omega_init])  # Initial attitude state vector for each quadcopter
+    attcurr = attinit
+    num_dim_noise = B_w(xcurr).shape[1]
     
-    return np.array([a, b, c])
-
-print(attitude_thrust_extraction(np.array([0,0,0.8]), np.array([0.1,0,0.9]), np.array([0.2,0,1]), 0.03))
-
-def attitude_tracker(R_IB_d, omega_d, omega_dot_d, R_IB, omega):
-    # R_IB_d = desired rotation matrix
-    # omega_d = desired angular velocity
-    # omega_dot_d = desired angular acceleration
-    # R_IB = current rotation matrix
-    # omega = current angular velocity
-    # J = inertia matrix of the quadrotor
-    # k_R, k_omega = attitude and angular velocity gains
-
-    # e_R_matrix = 0.5 * (np.matmul(np.transpose(R_IB_d), R_IB) - np.matmul(np.transpose(R_IB), R_IB_d))
-    # e_R = vee_map(e_R_matrix)
-    # e_omega = omega - np.matmul(np.matmul(np.transpose(R_IB), R_IB_d), omega_d)
-
-    # tau_d = -k_R * e_R - k_omega * e_omega 
-    # tau_1 = np.cross(omega, np.matmul(J, omega))
-    # tau_2 = - np.matmul(J, (np.matmul(np.matmul(np.transpose(R_IB), R_IB_d), omega_dot_d))
-    # tau_3 = - np.cross(omega, np.matmul(np.matmul(np.transpose(R_IB), R_IB_d), omega_d)))
+    # ude results. if not active, return zero
+    delta_j_hat = [np.zeros((t.size, 3)), np.zeros((t.size, 3)), np.zeros((t.size, 3))]
+    delta_j_bot_hat = [np.zeros((t.size, 3)), np.zeros((t.size, 3)), np.zeros((t.size, 3))]
+    delta_j_bot_err = [np.zeros((t.size)), np.zeros((t.size)), np.zeros((t.size))]
     
+    delta_T_hat_int = np.zeros((t.size, 3)) # the integral term for delta_T estimation
+    delta_T_hat = np.zeros((t.size, 3)) # the final delta_T estimation
+    delta_T_err = np.zeros((t.size)) # the estimation error for delta_T
+    
+    # All intial values are set, ready to run with the RK4 integrator with the controller
+    # Set Controller here, use this to generate the input to the system that then gets a force
+    # generated for each quadcopter
+    # Extract out attitude and implement the attitude tracker mechanism
+    # Establish intial values of zero for the R and omega_b components
+    # Attitude Dynamics update
+    # Set initial variable for generic implementation
 
-    # M = 
-    return T, M, e_R, e_omega
+    trace.append(xcurr)
+    trace_att.append(attcurr)
+
+    # Initialize list of desired inputs (storing most current 3 inputs)
+    f_d_init = np.array([[0], [0], [0]])
+    f_d_1_list = deque([f_d_init, f_d_init, f_d_init])
+    f_d_2_list = deque([f_d_init, f_d_init, f_d_init])
+    f_d_3_list = deque([f_d_init, f_d_init, f_d_init])
+    # Establish loop
+    
+    for i in range(len(t)):
+        if with_tracking == False:
+            ui = ustar[i]
+            ui_C3M = np.zeros(ui.shape)
+            # RK4 for ustar to generate xstar
+            k1 = f(xcurr) + B(xcurr).dot(ui)
+            k2 = f(xcurr + 0.5*dt*k1) + B(xcurr + 0.5*dt*k1).dot(ui)
+            k3 = f(xcurr + 0.5*dt*k2) + B(xcurr + 0.5*dt*k2).dot(ui)
+            k4 = f(xcurr + dt*k3) + B(xcurr + dt*k3).dot(ui)
+            dx = (k1 + 2*k2 + 2*k3 + k4) / 6
+            attnext = attcurr
+        
+        elif with_tracking == True:
+            # Only consider disturbance, attitude tracking and UDE when tracking is on
+            noise = np.zeros(num_dim_noise)
+            if disturbance_switch == True:
+                noise[0] = 0.3
+                noise[1] = -0.2
+                noise[2] = 0.5
+                noise[3:12] = 0.3
+                # Add small Gaussian noise
+                sigma = 0.3
+                noise += np.random.randn(num_dim_noise) * sigma
+            noise = noise.reshape(-1, 1)
+            
+            # Update the desired force vector list if attitude tracking is on
+            if attitude_tracking_switch == True:
+                f_d_1_list.popleft()
+                f_d_2_list.popleft()
+                f_d_3_list.popleft()
+
+            # RK4 step 1 
+            xe = xcurr - xstar[i]
+            ui = controller(xcurr, xe, ustar[i])
+            ui_C3M = ui # CCM controller
+            
+            comp = np.zeros((9, 1))
+            if UDE_switch == True:
+                comp = GetCompensationForce(delta_j_bot_hat, delta_T_hat, i, xcurr)
+                # comp = np.zeros((9, 1))
+                # add compensation force to the control input
+                ui = ui - comp
+            ui_comp = ui # UDE compensated control input
+            if attitude_tracking_switch == True:
+                ui, attnext = attitude_control_module(ui, (f_d_1_list, f_d_2_list, f_d_3_list), attcurr, dt, i)  # Get the forces for each quadcopter
+            k1 = f(xcurr) + B(xcurr).dot(ui) + B_w(xcurr).dot(noise)
+            
+            # RK4 step 2
+            ui_k1 = controller(xcurr + 0.5*dt*k1, xe, ustar[i])
+            if UDE_switch == True:
+                ui_k1 = ui_k1 - comp
+            if attitude_tracking_switch == True:
+                ui_k1, _ = attitude_control_module(ui_k1, (f_d_1_list, f_d_2_list, f_d_3_list), attcurr, dt, i)  # Get the forces for each quadcopter
+            k2 = f(xcurr + 0.5*dt*k1) + B(xcurr + 0.5*dt*k1).dot(ui_k1) + B_w(xcurr + 0.5*dt*k1).dot(noise)
+
+            # RK4 step 3
+            ui_k2 = controller(xcurr + 0.5*dt*k2, xe, ustar[i])
+            if UDE_switch == True:
+                ui_k2 = ui_k2 - comp   
+            if attitude_tracking_switch == True:
+                ui_k2, _ = attitude_control_module(ui_k2, (f_d_1_list, f_d_2_list, f_d_3_list), attcurr, dt, i)  # Get the forces for each quadcopter
+            k3 = f(xcurr + 0.5*dt*k2) + B(xcurr + 0.5*dt*k2).dot(ui_k2) + B_w(xcurr + 0.5*dt*k2).dot(noise)
+
+            # RK4 step 4
+            ui_k3 = controller(xcurr + dt*k3, xe, ustar[i])
+            if UDE_switch == True:
+                ui_k3 = ui_k3 - comp             
+            if attitude_tracking_switch == True:
+                ui_k3, _ = attitude_control_module(ui_k3, (f_d_1_list, f_d_2_list, f_d_3_list), attcurr, dt, i)  # Get the forces for each quadcopter           
+            k4 = f(xcurr + dt*k3) + B(xcurr + dt*k3).dot(ui_k3) + B_w(xcurr + dt*k3).dot(noise)
+            dx = (k1 + 2*k2 + 2*k3 + k4) / 6
+            
+            # Update attitude states if attitude tracking is on
+            if attitude_tracking_switch == True:
+                # Update list of desired force vectors       
+                f_d_1_list.append(ui_comp[0:3]) # Desired force vector for quadcopter 1
+                f_d_2_list.append(ui_comp[3:6]) # Desired force vector for quadcopter 2
+                f_d_3_list.append(ui_comp[6:9]) # Desired force vector for quadcopter 3
+            else:
+                # Keep attitude states the same if attitude tracking is off
+                attnext = attcurr
+                
+            # update the ude for each quadcopter
+            if UDE_switch and i > 1:
+                x_dot = k1    
+                mt = 1.3 + 3 * 1.5
+                m_j = 1.5
+                m_p = 1.3
+                mBvJ = np.zeros((3, 1))
+                totalF = np.zeros((3, 1))
+                totalDeltaj = np.zeros((3, 1))
+                totalDeltaj_true = np.zeros((3, 1))
+                lambdaT = 1.0
+                for idx in range(3):
+                    # get the velocity and acceleration of the payload
+                    v_p_dot = np.reshape(x_dot[9:12], (3, 1))
+                    # get the quadrotor inertial velocity and acceleration
+                    start_sp_idx, end_sp_idx = GetQuadSpeedIdx(idx)
+                    start_pos_idx, end_pos_idx = GetQuadPosIdx(idx)
+                    v_j = np.reshape(xcurr[start_sp_idx:end_sp_idx], (2, 1))
+                    v_j_dot = np.reshape(x_dot[start_sp_idx:end_sp_idx], (2, 1))
+                    r_j = np.reshape(xcurr[start_pos_idx:end_pos_idx], (2, 1))
+                    B_j, B_j_dot, l_j_vec, BB_j = GetUDEAux(r_j, v_j, l_j=0.98)
+                    v_q_dot_j = GetQuadInertialVelAndAcc(v_j, v_j_dot, v_p_dot, B_j, B_j_dot)
+                    # get control force
+                    start_con_idx, end_con_idx = GetControlForceIdx(idx)
+                    delta_f_j = ui[start_con_idx: end_con_idx] # if ude is used, add ude to the control force
+
+                    # update ude
+                    dhat_j_pre = np.reshape(delta_j_hat[idx][i-1], (3, 1))
+                    delta_j_dot = UdeDroneDisturbanceUpdate(1.0, BB_j, delta_f_j, v_q_dot_j, 1.5, dhat_j_pre)
+                    # print("delta_0_dot:", delta_0_dot.T)
+                    delta_j_hat[idx][i] = delta_j_hat[idx][i-1] + delta_j_dot.T*dt
+                    tmp = GetDeltaBot(np.reshape(delta_j_hat[idx][i], (3, 1)), l_j_vec)
+                    delta_j_bot_hat[idx][i] = np.squeeze(tmp)
+
+                    # get the disturbance estimation error
+                    delta_j_bot_err_j, _, delta_j_p = GetDroneDistErr(idx, noise, l_j_vec, tmp)
+                    delta_j_bot_err[idx][i] = delta_j_bot_err_j
+                    totalDeltaj_true += delta_j_p
+                    # auxiliary variables for delta_T estimation
+                    mBvJ += m_j * B_j @ v_j
+                    totalF += np.reshape(delta_f_j, (3, 1))
+                    totalDeltaj += np.reshape(delta_j_bot_hat[idx][i], (3, 1))
+                    # totalDeltaj_true +=  GetDeltaBot(delta_j, l_0_vec)
+                
+                # calculate the delta_T
+                v_p = np.reshape(xcurr[9:12], (3, 1))
+
+                delta_T_int_dot = - lambdaT * (totalF + totalDeltaj + 
+                                            np.reshape(delta_T_hat[i- 1], (3, 1)) +
+                                            m_p * np.array([[0.0], [0.0], [-9.81]]))
+                # print("delta_T_hat[i]:\n", delta_T_hat[i - 1])
+                # print("totalF + totalDeltaj:\n", totalF + totalDeltaj)
+                # print("delta_T_int_dot:\n", delta_T_int_dot)
+                delta_T_hat_int_tmp = np.reshape(delta_T_hat_int[i-1], (3, 1)) + delta_T_int_dot*dt
+                delta_T_hat_int[i] = np.squeeze(delta_T_hat_int_tmp)
+                delta_T_hat[i] = np.squeeze(delta_T_hat_int_tmp + lambdaT * (mt * v_p + mBvJ))
+
+                # get the estimation error
+                totalDeltaT_true = totalDeltaj_true + np.reshape(noise[0:3], (3, 1))
+                tmp2 = delta_T_hat[i] - totalDeltaT_true.T
+                delta_T_err[i] = np.linalg.norm(tmp2)
+
+        # RK4 state update
+        xnext = xcurr + dx*dt
+        
+        # Store states and inputs
+        trace.append(xnext)
+        trace_att.append(attnext)
+        u_C3M.append(ui_C3M)
+        u.append(ui)
+        
+        # Iterate to next step
+        xcurr = xnext
+        attcurr = attnext
+    
+    return trace, trace_att, u_C3M, u, delta_j_bot_hat, delta_j_bot_err, delta_T_hat, delta_T_err

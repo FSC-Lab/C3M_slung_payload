@@ -4,7 +4,8 @@ import numpy as np
 from np2pth import get_system_wrapper, get_controller_wrapper
 
 import importlib
-from utils import EulerIntegrate, RK4, RK4_UDE
+from utils import EulerIntegrate, RK4, RK4_UDE, RK4_Attitude_Tracking, RK4_system
+# from utils_attitude_tracking import *
 import time
 
 import os
@@ -39,7 +40,7 @@ parser.add_argument('--task', type=str,
 parser.add_argument('--pretrained', type=str)
 parser.add_argument('--plot_type', type=str, default='2D')
 parser.add_argument('--plot_dims', nargs='+', type=int, default=[0,1])
-parser.add_argument('--nTraj', type=int, default=10)
+parser.add_argument('--nTraj', type=int, default=1)
 parser.add_argument('--seed', type=int, default=0)
 parser.add_argument('--sigma', type=float, default=0.)
 parser.add_argument('--save_path', type=str, default=None, help="Path to save the plot image")
@@ -62,9 +63,8 @@ if __name__ == '__main__':
     x_0, xstar_0, ustar = config.system_reset(np.random.rand())
     ustar = [u.reshape(-1,1) for u in ustar]
     xstar_0 = xstar_0.reshape(-1,1)
-    xstar, _ = RK4_UDE(None, f, B, B_w, num_dim_noise, None, ustar, xstar_0, time_bound, time_step, with_tracking=False)
-    # xstar, _ = EulerIntegrate(None, f, B, None, ustar, xstar_0, time_bound, time_step, with_tracking=False)
-    # xstar, _ = RK4(None, f, B, None, ustar, xstar_0, time_bound, time_step, with_tracking=False)
+    #xstar, _, _, _, _, _, _, _ = RK4_system(None, f, B, B_w, None, ustar, xstar_0, time_bound, time_step, with_tracking=False)
+    xstar, _ = RK4(None, f, B, None, ustar, xstar_0, time_bound, time_step, with_tracking=False)
 
     fig = plt.figure(figsize=(8.0, 5.0))
     if args.plot_type=='3D':
@@ -77,18 +77,22 @@ if __name__ == '__main__':
         cmap = plt.get_cmap('plasma')
         colors = [cmap(i) for i in np.linspace(0, 1, len(args.plot_dims))]
 
+    # States and controls of closed-loop simulation
     x_closed = []
+    # x_att_closed = []
     controls = []
+    # controls_C3M = []
     errors = []
     xinits = []
+    # UDE results
+    # delta_j_bot_errs = []
+    # delta_T_errs = []
     for _ in range(args.nTraj):
         xe_0 = XE_INIT_MIN + np.random.rand(len(XE_INIT_MIN)) * (XE_INIT_MAX - XE_INIT_MIN) # Randomly sample XE_init
         # xe_0 = XE_INIT_MIN + np.round(np.random.rand(len(XE_INIT_MIN))) * (XE_INIT_MAX) * 2 # Only plot XE_init_min and XE_init_max
         xinit = xstar_0 + xe_0.reshape(-1,1)
         xinits.append(xinit)
-        x, u = RK4_UDE(controller, f, B, B_w, num_dim_noise, xstar,ustar,xinit,time_bound,time_step,with_tracking=True,disturbance_switch=True,sigma=args.sigma)
-        # x, u = EulerIntegrate(controller, f, B, xstar,ustar,xinit,time_bound,time_step,with_tracking=True,sigma=args.sigma)
-        # x, u = RK4(controller, f, B, xstar,ustar,xinit,time_bound,time_step,with_tracking=True,sigma=args.sigma)
+        x, u = RK4(controller, f, B, xstar, ustar, xinit, time_bound, time_step, sigma=args.sigma, with_tracking=True)
         x_closed.append(x)
         controls.append(u)
 
@@ -103,15 +107,13 @@ if __name__ == '__main__':
         elif args.plot_type=='time':
             for i, plot_dim in enumerate(args.plot_dims):
                 plt.plot(t, [x[plot_dim,0] for x in x_closed[n_traj]][:-1], color=colors[i])
-                # plt.plot(t, [x[plot_dim,0] for x in x_closed[n_traj]][:-1], color=colors[i], label=[r"$v_x$", r"$v_y$", r"$v_z$"][i] if n_traj==0 else None)
+                #plt.plot(t, [x[plot_dim,0] for x in x_closed[n_traj]][:-1], color=colors[i], label=[r"$v_x$", r"$v_y$", r"$v_z$"][i] if n_traj==0 else None)
         elif args.plot_type=='error':
             plt.plot(t, [np.sqrt(((x-xs)**2).sum()) for x, xs in zip(x_closed[n_traj][:-1], xstar)], 'g')
         elif args.plot_type=='control':
             for i in range(len(controls[n_traj][0])):  # for each control dimension
-                plt.plot(t, [u[i,0] for u in controls[n_traj]], label=f'u[{i}]' if n_traj==0 else None)
-                # plt.plot(t, [u[i,0] for u in controls[n_traj]], label=[r"$T$", r"$\omega_x$", r"$\omega_y$", r"$\omega_z$"][i] if n_traj==0 else None)
+                plt.plot(t, [u[i,0] for u in controls[n_traj]])
                 
-
     if args.plot_type=='2D':
         plt.plot([x[args.plot_dims[0],0] for x in xstar], [x[args.plot_dims[1],0] for x in xstar], 'k', label='Reference')
         plt.plot(xstar_0[args.plot_dims[0]], xstar_0[args.plot_dims[1]], 'ro', markersize=3.)
@@ -145,20 +147,3 @@ if __name__ == '__main__':
         plt.savefig(args.save_path, dpi=300, bbox_inches='tight')
     else:
         plt.show()
-
-    #  Save the simulation data into csv files
-    x_closed_arr = np.array(x_closed)[:, :-1]
-    controls_arr = np.array(controls)
-    xstar_arr = np.array(xstar)[:-1]
-    ustar_arr = np.array(ustar)
-    t_arr = np.expand_dims(t, axis=-1)
-
-    for i in range(args.nTraj):
-        x_traj_i = np.squeeze(x_closed_arr[i])
-        sim_i = np.concatenate((t_arr, x_traj_i, np.squeeze(controls_arr[i])), axis=1)
-        np.savetxt(args.pretrained + f'/sim_{i+1}.csv', sim_i, delimiter=',')
-        print(f"Saved {args.pretrained}/sim_{i+1}.csv")
-    
-    sim_star = np.concatenate((t_arr, np.squeeze(xstar_arr), np.squeeze(ustar_arr)), axis=1)
-    np.savetxt(args.pretrained + f'/sim_star.csv', sim_star, delimiter=',')
-    print(f"Saved {args.pretrained}/sim_star.csv")
